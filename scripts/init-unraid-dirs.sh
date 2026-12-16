@@ -86,7 +86,7 @@ CACHE_DIRS=(
   wazuh/dashboard/{config,custom}
   crowdsec/config crowdsec/data
   defectdojo/postgres defectdojo/valkey defectdojo/extra_settings
-  pwndoc/mongo-data pwndoc/config
+  pwndoc/mongo-data pwndoc/config pwndoc/custom
   open-webui
   portal/certs portal/traefik portal/traefik-logs portal/homepage portal/authentik-blueprints
   authentik/postgres authentik/data authentik/certs authentik/templates
@@ -94,7 +94,7 @@ CACHE_DIRS=(
 BULK_DIRS=(
   stack/config
   defectdojo/media
-  pwndoc/report-templates
+  pwndoc/report-templates pwndoc/backup
   wordlists scan-output
   archive/suricata archive/pcap
 )

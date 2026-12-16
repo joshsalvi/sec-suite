@@ -4,7 +4,7 @@
 #    - Wazuh: clone wazuh-docker, generate TLS certs, set passwords, add the
 #             Suricata/Unraid <localfile> blocks to the manager config
 #    - Suricata: seed default config, apply eve-log + HOME_NET patch
-#    - PwnDoc: seed report templates + config from the prebuilt image
+#    - PwnDoc: seed report templates, config and custom libs from the official image
 #    - Portal: local CA + wildcard cert, CA bundle, Traefik/Authentik/Homepage config
 #  Needs docker, docker compose and openssl. git/yq run from containers.
 #
@@ -153,11 +153,14 @@ bootstrap_pwndoc() {
     chown -R "${PUID}:${PGID}" "${SEC_BULK}/pwndoc/report-templates"
     green "  report templates seeded"
   fi
-  if [[ -z "$(ls -A "${SEC_CACHE}/pwndoc/config" 2>/dev/null)" ]]; then
-    docker run --rm --entrypoint sh "$img" -c 'tar -C /app/src/config -cf - .' \
-      | tar -C "${SEC_CACHE}/pwndoc/config" -xf -
-    green "  backend config seeded"
-  fi
+  local pair src dst
+  for pair in "/app/src/config:${SEC_CACHE}/pwndoc/config" "/app/src/lib/custom:${SEC_CACHE}/pwndoc/custom"; do
+    src="${pair%%:*}"; dst="${pair#*:}"
+    if [[ -z "$(ls -A "$dst" 2>/dev/null)" ]]; then
+      docker run --rm --entrypoint sh "$img" -c "[ -d $src ] && tar -C $src -cf - . || true" | tar -C "$dst" -xf - 2>/dev/null || true
+      green "  seeded $dst"
+    fi
+  done
 }
 
 # -----------------------------------------------------------------------------

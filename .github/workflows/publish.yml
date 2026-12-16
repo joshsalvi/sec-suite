@@ -1,23 +1,13 @@
 name: Publish images
 
-# Pushes to ghcr.io/joshsalvi/* always, and to Docker Hub when the
-# DOCKERHUB_USERNAME + DOCKERHUB_TOKEN repository secrets exist.
-#   sec-suite                 installer (this repo)
-#   sec-suite-pwndoc-backend  built from github.com/pwndoc/pwndoc
-#   sec-suite-pwndoc-frontend built from github.com/pwndoc/pwndoc
-# Weekly schedule rebuilds PwnDoc to pick up base-image security fixes.
+# Pushes the installer to ghcr.io/joshsalvi/sec-suite, and to Docker Hub when
+# the DOCKERHUB_USERNAME + DOCKERHUB_TOKEN repository secrets exist.
 on:
   push:
     branches: [main]
     tags: ["v*"]
     paths-ignore: ["**.md", "unraid/**", "dockerhub/**"]
-  schedule:
-    - cron: "17 6 * * 1"
   workflow_dispatch:
-    inputs:
-      pwndoc_ref:
-        description: "pwndoc/pwndoc git ref to build"
-        default: "master"
 
 permissions:
   contents: read
@@ -29,7 +19,6 @@ env:
 
 jobs:
   installer:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,65 +63,3 @@ jobs:
           repository: ${{ env.DH_USER }}/sec-suite
           readme-filepath: dockerhub/sec-suite.md
           short-description: "Unraid installer for sec-suite: Kasm, Wazuh+Suricata, DefectDojo, PwnDoc, Ollama behind one SSO portal."
-
-  pwndoc:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [backend, frontend]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: pwndoc/pwndoc
-          ref: ${{ github.event.inputs.pwndoc_ref || 'master' }}
-          path: pwndoc
-      - id: names
-        run: |
-          IMG="sec-suite-pwndoc-${{ matrix.part }}"
-          IMAGES="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMG}"
-          if [ -n "$DH_USER" ] && [ -n "$DH_TOKEN" ]; then IMAGES="$IMAGES,docker.io/${DH_USER}/${IMG}"; echo "dockerhub=true" >> "$GITHUB_OUTPUT"; fi
-          echo "images=$IMAGES" >> "$GITHUB_OUTPUT"
-          echo "img=$IMG" >> "$GITHUB_OUTPUT"
-          echo "upstream=$(git -C pwndoc rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: docker/metadata-action@v5
-        id: meta
-        with:
-          images: ${{ steps.names.outputs.images }}
-          tags: |
-            type=raw,value=latest
-            type=raw,value=upstream-${{ steps.names.outputs.upstream }}
-          labels: |
-            org.opencontainers.image.title=${{ steps.names.outputs.img }}
-            org.opencontainers.image.description=Unofficial build of PwnDoc (${{ matrix.part }}) for sec-suite
-            org.opencontainers.image.source=https://github.com/pwndoc/pwndoc
-            org.opencontainers.image.revision=${{ steps.names.outputs.upstream }}
-            org.opencontainers.image.licenses=MIT
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
-      - if: steps.names.outputs.dockerhub == 'true'
-        uses: docker/login-action@v3
-        with: { username: "${{ env.DH_USER }}", password: "${{ env.DH_TOKEN }}" }
-      - uses: docker/build-push-action@v6
-        with:
-          context: pwndoc/${{ matrix.part }}
-          platforms: linux/amd64
-          push: true
-          pull: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=pwndoc-${{ matrix.part }}
-          cache-to: type=gha,mode=max,scope=pwndoc-${{ matrix.part }}
-      - if: steps.names.outputs.dockerhub == 'true'
-        uses: actions/checkout@v4
-        with: { path: self, sparse-checkout: dockerhub }
-      - if: steps.names.outputs.dockerhub == 'true'
-        uses: peter-evans/dockerhub-description@v4
-        continue-on-error: true
-        with:
-          username: ${{ env.DH_USER }}
-          password: ${{ env.DH_TOKEN }}
-          repository: ${{ env.DH_USER }}/${{ steps.names.outputs.img }}
-          readme-filepath: self/dockerhub/sec-suite-pwndoc.md
-          short-description: "Unofficial PwnDoc ${{ matrix.part }} image built from upstream source for sec-suite."

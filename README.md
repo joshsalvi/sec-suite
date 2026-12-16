@@ -25,14 +25,12 @@ A modular security lab and reporting stack for Unraid, run through the Docker Co
 - Databases, the Wazuh indexer, the Ollama API and lab targets sit on `internal: true` networks with no internet egress.
 - High-I/O data goes on `/mnt/cache`, bulk data (reports, archives, wordlists) on `/mnt/user`.
 - The portal uses a local CA and a wildcard certificate. `sslip.io` hostnames mean no local DNS is needed.
-- PwnDoc has no official images, so this repo's CI builds them from upstream source weekly (`joshsalvi/sec-suite-pwndoc-*`).
 
 ## Images
 
 | Image | Source |
 |---|---|
 | `joshsalvi/sec-suite` | `installer/` |
-| `joshsalvi/sec-suite-pwndoc-backend` / `-frontend` | github.com/pwndoc/pwndoc (unmodified) |
 
 Everything else is pulled from upstream publishers.
 

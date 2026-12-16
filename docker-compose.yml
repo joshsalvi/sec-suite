@@ -395,8 +395,7 @@ services:
       timeout: 5s
       retries: 10
 
-  # --- PwnDoc (upstream publishes no images; sec-suite CI builds them from
-  #     github.com/pwndoc/pwndoc and pushes PWNDOC_IMAGE-backend/-frontend) ---
+  # --- PwnDoc (official images: ghcr.io/pwndoc/pwndoc-backend / -frontend) ---
   # Service names `mongodb` and `pwndoc-backend` are hard-coded upstream
   # (backend DB host, frontend nginx proxy target) — do not rename.
   mongodb:
@@ -429,6 +428,8 @@ services:
     volumes:
       - ${SEC_BULK}/pwndoc/report-templates:/app/report-templates
       - ${SEC_CACHE}/pwndoc/config:/app/src/config
+      - ${SEC_CACHE}/pwndoc/custom:/app/src/lib/custom
+      - ${SEC_BULK}/pwndoc/backup:/app/backup
     networks: [sec_internal]
     depends_on:
       mongodb: { condition: service_healthy }

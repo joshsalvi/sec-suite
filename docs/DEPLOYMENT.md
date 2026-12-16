@@ -21,7 +21,7 @@ sec-suite/
 │   └── userscript-suricata-maintenance.sh
 ├── installer/                  # joshsalvi/sec-suite image (runs the two scripts, serves a status page)
 ├── unraid/sec-suite.xml        # Community Applications template
-└── .github/workflows/publish.yml  # installer + PwnDoc images → GHCR + Docker Hub
+└── .github/workflows/publish.yml  # installer image → GHCR + Docker Hub
 ```
 
 ---
@@ -40,7 +40,7 @@ sec-suite/
 │   └── dashboard/{config,custom}
 ├── crowdsec/{config,data}
 ├── defectdojo/{postgres,valkey,extra_settings}
-├── pwndoc/{config,mongo-data}
+├── pwndoc/{config,custom,mongo-data}
 ├── portal/{certs,traefik,traefik-logs,homepage,authentik-blueprints}
 ├── authentik/{postgres,data,certs,templates}
 ├── ollama/                              # models
@@ -49,7 +49,7 @@ sec-suite/
 /mnt/user/appdata/sec-suite/             (array, bulk/archival)
 ├── stack/{.env,docker-compose.yml,config/,logs/}
 ├── defectdojo/media                     # uploaded scan files (uid 1001)
-├── pwndoc/report-templates              # .docx templates
+├── pwndoc/{report-templates,backup}     # .docx templates, PwnDoc backups
 ├── wordlists/                           # mounted read-only into Kasm sessions
 ├── scan-output/                         # mounted read-write into Kasm sessions
 └── archive/{suricata,pcap}              # rotated eve logs
@@ -309,7 +309,6 @@ docker exec sec-ollama ollama ps        # PROCESSOR column shows "100% GPU"
 | Kasm sessions stuck or Kasm won't start | `/opt` on `/mnt/user` or wrong `KASM_PORT` | `/opt` must be on cache; `KASM_PORT` must match on both sides of the port map |
 | Suricata `af-packet` errors / no packets | wrong NIC or offload | `ip -br link`; `ethtool -K eth0 gro off lro off` |
 | No `/sse` endpoint on pwndoc-mcp | upstream path differs | `docker logs sec-pwndoc-mcp`, then fix the URL in the `mcpo-pwndoc` command |
-| PwnDoc images won't pull | CI hasn't published yet | Check `joshsalvi/sec-suite-pwndoc-backend` on Docker Hub; set `PWNDOC_IMAGE=ghcr.io/joshsalvi/sec-suite-pwndoc` |
 | Browser cert warning on the portal | CA not trusted on this device | Install `ca.crt`, then restart the browser |
 | Portal hostnames don't resolve | router DNS-rebind protection blocks sslip.io | Allow `sslip.io`, or use a local wildcard + `PORTAL_DOMAIN` |
 | Redirect loop / 500 after login | blueprint not applied, or `PORTAL_DOMAIN` changed after first run | Authentik → Customization → Blueprints → `sec-suite` → Apply. If you changed the domain, re-run `bootstrap-modules.sh portal` (re-issues the cert) |
