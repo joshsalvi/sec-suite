@@ -156,7 +156,7 @@ The portal goes out through a Cloudflare Tunnel (outbound only, no router ports)
 
 
 ### Kasm
-1. Go to `https://TOWER:3000`, complete the wizard, and set the admin and user passwords. Then switch to `https://TOWER:8444`.
+1. Open the portal → **Settings** → **Finish Kasm setup** (the button carries the wizard's one-time token), or go to `https://TOWER:3000/#token=<token>` with the token from `docker logs sec-kasm`. Complete the wizard and set the admin and user passwords. Until then, `kasm.<domain>` shows the wizard; afterwards it shows Kasm.
 2. **Workspaces → Registry** → the default Kasm registry → install **Kali Linux** and **ParrotOS**. Each image is several GB and downloads into `kasm/opt`.
 3. **Persistent profiles:** Workspaces → edit Kali → *Persistent Profile Path* = `/profiles/{username}/{image_id}/`. Then go to Access Management → Groups → All Users → Settings → add `allow_persistent_profile` = `True`.
 4. **Shared folders:** Workspaces → edit Kali → *Volume Mappings*:

@@ -99,7 +99,16 @@ http:
   services:
     authentik: { loadBalancer: { servers: [{ url: "http://authentik-server:9000" }] } }
     homepage:  { loadBalancer: { servers: [{ url: "http://homepage:3000" }] } }
-    kasm:      { loadBalancer: { servers: [{ url: "https://kasm:{{ env "KASM_PORT" }}" }] } }
+    # Kasm: the app once installed; its first-run setup wizard (port 3000) until then
+    kasm:
+      failover:
+        service: kasm-app
+        fallback: kasm-setup
+    kasm-app:
+      loadBalancer:
+        servers: [{ url: "https://kasm:{{ env "KASM_PORT" }}" }]
+        healthCheck: { path: /, interval: 15s, timeout: 5s }
+    kasm-setup: { loadBalancer: { servers: [{ url: "https://kasm:3000" }] } }
     wazuh:     { loadBalancer: { servers: [{ url: "https://wazuh.dashboard:5601" }] } }
     dojo:      { loadBalancer: { servers: [{ url: "http://dd-nginx:8080" }] } }
     pwndoc:    { loadBalancer: { servers: [{ url: "https://pwndoc-frontend:8443" }] } }

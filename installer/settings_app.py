@@ -317,6 +317,22 @@ def start_apply() -> bool:
     return True
 
 
+def kasm_setup() -> dict:
+    """Kasm needs its first-run wizard (with a one-time token from its log) before the app exists."""
+    st = next((c for c in containers() if c["name"] == "sec-kasm"), None)
+    if not st or st["state"] != "running":
+        return {"state": "absent" if not st else st["state"]}
+    env = read_env()
+    rc, _ = sh(["docker", "exec", "sec-kasm", "sh", "-c",
+                f"wget -q --no-check-certificate -O /dev/null https://127.0.0.1:{env.get('KASM_PORT', '8444')}/ "
+                f"|| curl -skf -o /dev/null https://127.0.0.1:{env.get('KASM_PORT', '8444')}/"], 15)
+    if rc == 0:
+        return {"state": "installed"}
+    rc, out = sh(["docker", "logs", "sec-kasm"], 30)
+    tok = re.findall(r"#token=([0-9a-f]{32,})", out)
+    return {"state": "setup", "token": tok[-1] if tok else None}
+
+
 AK_USERS = r"""
 import json
 from authentik.core.models import User
@@ -456,6 +472,8 @@ class H(BaseHTTPRequestHandler):
             return self.reply(200, s)
         if p == "/api/job":
             return self.reply(200, JOB)
+        if p == "/api/kasm":
+            return self.reply(200, kasm_setup())
         if p == "/api/users":
             return self.reply(200, ak_users())
         m = re.fullmatch(r"/api/logs/(sec-[a-z0-9.\-]+)", p)
@@ -521,6 +539,7 @@ pre{background:var(--bg);border:1px solid var(--l);border-radius:8px;padding:10p
 </style></head><body>
 <header><h1>sec-suite Settings</h1><span class="muted" id="who"></span><span style="flex:1"></span><a id="home" href="/">← Portal</a></header>
 <main>
+<div class="card" id="kasm-card" hidden><h2>Kasm setup</h2><div id="kasm-body"></div></div>
 <div class="card"><h2>Modules</h2><div class="grid" id="mods"></div>
 <p class="muted">Turning a module off stops and removes its containers when you apply. Their data stays on disk.</p></div>
 <div id="groups"></div>
@@ -569,7 +588,12 @@ $("#load-users").onclick=async()=>{$("#users").innerHTML="<tr><td class=muted>Lo
 document.addEventListener("click",async e=>{const r=e.target.closest("[data-rs]"),l=e.target.closest("[data-log]");
  if(r){r.disabled=true;r.textContent="…";try{await post("api/restart/"+r.dataset.rs);msg("Restarted "+r.dataset.rs,"okc")}catch(x){msg(x.message,"err")}load(true)}
  if(l){const j=await api("api/logs/"+l.dataset.log);$("#clog").hidden=false;$("#clog").textContent=l.dataset.log+"\n\n"+j.log;$("#clog").scrollTop=1e9}});
-load().catch(e=>{document.body.innerHTML=`<main><div class=card><h2>Settings unavailable</h2><p class=err>${esc(e.message)}</p></div></main>`});
+async function kasm(){try{const k=await api("api/kasm");if(k.state!=="setup")return;$("#kasm-card").hidden=false;
+ const u=`https://${S.prefix||""}kasm.${S.domain}${S.urlport||""}/`;
+ $("#kasm-body").innerHTML=k.token?`<p>Kasm isn't installed yet. Its setup wizard runs at the Kasm address until you finish it (about 10–20 minutes, depending on the images you pick).</p>
+ <p><a class="btn" target="_blank" href="${esc(u)}#token=${esc(k.token)}"><button class="p">Finish Kasm setup</button></a></p><p class="muted">The link carries the wizard's one-time token. Set the Kasm admin password in the wizard; Kasm keeps its own login.</p>`
+ :`<p>Kasm isn't installed yet, but its setup token isn't in the log. Restart sec-kasm below, then reload this page.</p>`}catch(e){}}
+load().then(kasm).catch(e=>{document.body.innerHTML=`<main><div class=card><h2>Settings unavailable</h2><p class=err>${esc(e.message)}</p></div></main>`});
 </script></body></html>"""
 
 
