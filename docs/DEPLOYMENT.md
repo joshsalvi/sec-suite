@@ -84,6 +84,8 @@ The portal goes out through a Cloudflare Tunnel (outbound only, no router ports)
 
 1. **Networking → Tunnels → Create tunnel** (Cloudflared). Copy the token.
 2. **Install sec-suite with *Cloudflare tunnel token* and *Portal domain*** (your domain, e.g. `example.com`). The installer switches to Cloudflare mode and adds the `remote` profile.
+**Shortcut for steps 3–4:** `tools/cloudflare-setup.py` does both through the API (see the script header for the token permissions), then you revoke the token.
+
 3. **Tunnel → Published application routes**. Add these 8 hostnames, all with service `https://traefik:443` and **TLS → No TLS Verify = on** (Traefik uses the local CA on the inside): `sec-home`, `sec-auth`, `sec-kasm`, `sec-wazuh`, `sec-dojo`, `sec-pwndoc`, `sec-ai`, `sec-traefik`. Cloudflare creates the DNS records.
 4. **Zero Trust → Access controls → Applications → Self-hosted**. Add the same 8 hostnames as one application, with a policy of *Include → Emails → your address*. Session length 24 h.
 5. **Authentik:** turn on 2FA for `akadmin` (user settings → MFA) before you rely on remote access.
