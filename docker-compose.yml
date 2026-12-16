@@ -590,6 +590,9 @@ services:
       PORTAL_DOMAIN: ${PORTAL_DOMAIN}
       PORTAL_SUB_PREFIX: ${PORTAL_SUB_PREFIX}
       KASM_PORT: ${KASM_PORT}
+      OPENWEBUI_UPSTREAM: ${OPENWEBUI_UPSTREAM:-http://open-webui:8080}
+      SETTINGS_UPSTREAM: ${SETTINGS_UPSTREAM:-}
+      SETTINGS_KEY: ${SETTINGS_KEY:-}
     volumes:
       - ${SEC_CACHE}/portal/traefik:/etc/traefik/dynamic:ro
       - ${SEC_CACHE}/portal/certs:/certs:ro

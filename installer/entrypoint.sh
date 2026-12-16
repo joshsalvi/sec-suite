@@ -106,6 +106,8 @@ while ss -Hltn "sport = :${STATUS_PORT}" 2>/dev/null | grep -q .; do
   STATUS_PORT=$((STATUS_PORT+1))
 done
 say "Status page: http://<tower-ip>:${STATUS_PORT}"
+# Settings app (portal: https://<prefix>home.<domain>/settings): adds new .env keys, renders Homepage tiles
+( while true; do python3 "$SRC/installer/settings_app.py" serve >>"${LOG_DIR}/settings.log" 2>&1; sleep 5; done ) &
 status_page
 ( while sleep 60; do status_page; done ) &
 exec busybox-extras httpd -f -p "${STATUS_PORT}" -h /srv/www

@@ -196,6 +196,21 @@ The portal goes out through a Cloudflare Tunnel (outbound only, no router ports)
 
 ---
 
+## Settings page
+
+`https://<prefix>home.<domain>/settings` (also the **Settings** tile on the portal). It needs the Authentik group
+`authentik Admins` (`akadmin` is in it). From there you can:
+
+- turn modules on or off (containers of a module you turn off are stopped and removed; data stays on disk)
+- point the AI tiles and `ai.<domain>` at the Ollama and Open WebUI you already run (*AI mode: external*)
+- change ports, the Suricata interface, GPU runtimes, image versions and the tunnel token
+- list Authentik users, see container status and logs, restart a container
+- apply: runs `docker compose up -d` for you
+
+The Homepage tiles are generated from the enabled modules, so edits to `services.yaml` are overwritten; put your own
+links in `bookmarks.yaml`. The page is served by the installer container on port 8472 and only answers Traefik
+(a secret header Traefik adds, from a Docker address, for a signed-in admin).
+
 ## 6. Workflow integrations
 
 ### Scan output → DefectDojo (from a Kasm session)

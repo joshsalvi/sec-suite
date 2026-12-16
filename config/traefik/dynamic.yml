@@ -15,6 +15,10 @@ http:
           - X-authentik-email
           - X-authentik-name
           - X-authentik-uid
+    settings-key:   # only requests through Traefik carry this; the Settings app checks it
+      headers:
+        customRequestHeaders:
+          X-Sec-Settings-Key: "{{ env "SETTINGS_KEY" }}"
     secure-headers:
       headers:
         stsSeconds: 31536000
@@ -41,6 +45,12 @@ http:
       entryPoints: [websecure, websecure-int]
       middlewares: [authentik, secure-headers]
       service: homepage
+
+    settings:
+      rule: Host(`{{ $p }}home.{{ $d }}`) && PathPrefix(`/settings`)
+      priority: 1000
+      middlewares: [authentik, settings-key, secure-headers]
+      service: settings
       tls: {}
     traefik:
       rule: Host(`{{ $p }}traefik.{{ $d }}`)
@@ -93,7 +103,8 @@ http:
     wazuh:     { loadBalancer: { servers: [{ url: "https://wazuh.dashboard:5601" }] } }
     dojo:      { loadBalancer: { servers: [{ url: "http://dd-nginx:8080" }] } }
     pwndoc:    { loadBalancer: { servers: [{ url: "https://pwndoc-frontend:8443" }] } }
-    openwebui: { loadBalancer: { servers: [{ url: "http://open-webui:8080" }] } }
+    openwebui: { loadBalancer: { servers: [{ url: "{{ env "OPENWEBUI_UPSTREAM" | default "http://open-webui:8080" }}" }] } }
+    settings:  { loadBalancer: { servers: [{ url: "{{ env "SETTINGS_UPSTREAM" | default "http://172.31.10.1:8472" }}" }] } }
 
 tls:
   stores:
