@@ -79,6 +79,21 @@ sec-suite/
 
 > **The installer mounts the Docker socket and `/boot/config`.** That's root-equivalent. It only runs at install and update time. Stop the container afterwards if you don't want it running permanently (the status page goes with it).
 
+### Remote access through Cloudflare (optional)
+The portal goes out through a Cloudflare Tunnel (outbound only, no router ports). Cloudflare Access sits in front, and Authentik is behind it as a second login. Apps become `sec-<app>.<yourdomain>`: one subdomain level, because Cloudflare's free edge certificate doesn't cover `*.sub.domain`.
+
+1. **Networking → Tunnels → Create tunnel** (Cloudflared). Copy the token.
+2. **Install sec-suite with *Cloudflare tunnel token* and *Portal domain*** (your domain, e.g. `example.com`). The installer switches to Cloudflare mode and adds the `remote` profile.
+3. **Tunnel → Published application routes**. Add these 8 hostnames, all with service `https://traefik:443` and **TLS → No TLS Verify = on** (Traefik uses the local CA on the inside): `sec-home`, `sec-auth`, `sec-kasm`, `sec-wazuh`, `sec-dojo`, `sec-pwndoc`, `sec-ai`, `sec-traefik`. Cloudflare creates the DNS records.
+4. **Zero Trust → Access controls → Applications → Self-hosted**. Add the same 8 hostnames as one application, with a policy of *Include → Emails → your address*. Session length 24 h.
+5. **Authentik:** turn on 2FA for `akadmin` (user settings → MFA) before you rely on remote access.
+
+> In Cloudflare mode, use the public URLs on the LAN too: OIDC redirects are registered without a port, so the `:4443` LAN URLs won't complete SSO.
+
+> Scanners posting to DefectDojo's API should use `http://TOWER:8088` on the LAN. Through Cloudflare, Access blocks them unless you add an Access service token.
+
+> CrowdSec sees Cloudflare's connector as the client, so per-IP portal detections are weaker in this mode. Cloudflare's WAF and Access cover that edge.
+
 ---
 
 ## 4. Port map

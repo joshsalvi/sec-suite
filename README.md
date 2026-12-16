@@ -4,7 +4,8 @@ A modular security lab and reporting stack for Unraid, run through the Docker Co
 
 | Profile | What runs |
 |---|---|
-| `portal` | Traefik, Authentik SSO, Homepage |
+| `portal` | Traefik, Authentik SSO, Homepage hub |
+| `remote` | Cloudflare Tunnel (sec-<app>.yourdomain, behind Cloudflare Access) |
 | `workspace` | Kasm Workspaces: Kali / Parrot desktops in the browser |
 | `nsm` | Suricata IDS → Wazuh 4.14 SIEM (manager, indexer, dashboard) |
 | `defense` | CrowdSec (detect + alert) |

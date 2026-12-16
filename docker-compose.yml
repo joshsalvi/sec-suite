@@ -11,6 +11,7 @@
 #    aibridge   PwnDoc MCP server + mcpo (needs `reporting` + `ai`)
 #    lab        Intentionally vulnerable targets on the isolated sec_lab network
 #    portal     Traefik + Authentik SSO + Homepage: one URL, one login
+#    remote     Cloudflare Tunnel for access from anywhere (needs portal)
 #
 #  Install: joshsalvi/sec-suite installer (Unraid CA) or scripts/init-unraid-dirs.sh +
 #  scripts/bootstrap-modules.sh. Every host path is absolute (Compose Manager runs
@@ -276,12 +277,12 @@ services:
       DD_ADMIN_LAST_NAME: User
       DD_INITIALIZE: "true"
       DD_ALLOWED_HOSTS: "*"
-      DD_CSRF_TRUSTED_ORIGINS: http://${HOST_IP}:${DD_HTTP_PORT},https://dojo.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}
+      DD_CSRF_TRUSTED_ORIGINS: http://${HOST_IP}:${DD_HTTP_PORT},https://${PORTAL_SUB_PREFIX}dojo.${PORTAL_DOMAIN}${PORTAL_URL_PORT},https://${PORTAL_SUB_PREFIX}dojo.${PORTAL_DOMAIN}
       DD_DEBUG: "False"
       DD_DJANGO_METRICS_ENABLED: "False"
       # SSO via Authentik (portal profile). Button: "Login with OIDC"
       DD_SOCIAL_AUTH_OIDC_AUTH_ENABLED: ${SSO_ENABLED}
-      DD_SOCIAL_AUTH_OIDC_OIDC_ENDPOINT: https://auth.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}/application/o/defectdojo/
+      DD_SOCIAL_AUTH_OIDC_OIDC_ENDPOINT: https://${PORTAL_SUB_PREFIX}auth.${PORTAL_DOMAIN}${PORTAL_URL_PORT}/application/o/defectdojo/
       DD_SOCIAL_AUTH_OIDC_KEY: defectdojo
       DD_SOCIAL_AUTH_OIDC_SECRET: ${DD_OIDC_SECRET}
       DD_SOCIAL_AUTH_REDIRECT_IS_HTTPS: ${SSO_ENABLED}
@@ -495,14 +496,14 @@ services:
       WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY}
       ENABLE_SIGNUP: "false"            # first account created becomes admin
       ANONYMIZED_TELEMETRY: "false"
-      WEBUI_URL: https://ai.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}
+      WEBUI_URL: https://${PORTAL_SUB_PREFIX}ai.${PORTAL_DOMAIN}${PORTAL_URL_PORT}
       # SSO via Authentik (portal profile). New SSO users land as "pending".
       ENABLE_OAUTH_SIGNUP: ${SSO_ENABLED}
       OAUTH_MERGE_ACCOUNTS_BY_EMAIL: "true"
       OAUTH_PROVIDER_NAME: Authentik
       OAUTH_CLIENT_ID: open-webui
       OAUTH_CLIENT_SECRET: ${OPENWEBUI_OIDC_SECRET}
-      OPENID_PROVIDER_URL: https://auth.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}/application/o/open-webui/.well-known/openid-configuration
+      OPENID_PROVIDER_URL: https://${PORTAL_SUB_PREFIX}auth.${PORTAL_DOMAIN}${PORTAL_URL_PORT}/application/o/open-webui/.well-known/openid-configuration
       OAUTH_SCOPES: openid email profile
       SSL_CERT_FILE: /certs/ca-bundle.pem
       REQUESTS_CA_BUNDLE: /certs/ca-bundle.pem
@@ -545,7 +546,7 @@ services:
 
   # ===========================================================================
   #  PORTAL — one entry point, one login (profile: portal)
-  #  https://home.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}
+  #  https://${PORTAL_SUB_PREFIX}home.${PORTAL_DOMAIN}${PORTAL_URL_PORT}
   # ===========================================================================
   socket-proxy:
     <<: *common
@@ -576,13 +577,18 @@ services:
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
       - --entrypoints.websecure.address=:${PORTAL_HTTPS_PORT}
       - --entrypoints.websecure.http.tls=true
+      # 443 inside Docker only (not published): containers and cloudflared use
+      # port-less URLs. Trust X-Forwarded-For from the frontend net (cloudflared).
+      - --entrypoints.websecure-int.address=:443
+      - --entrypoints.websecure-int.http.tls=true
+      - --entrypoints.websecure-int.forwardedHeaders.trustedIPs=172.31.10.0/24
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
       # Backends (Kasm, Wazuh, PwnDoc) use self-signed certs on internal nets
       - --serversTransport.insecureSkipVerify=true
     environment:
       PORTAL_DOMAIN: ${PORTAL_DOMAIN}
-      PORTAL_HTTPS_PORT: ${PORTAL_HTTPS_PORT}
+      PORTAL_SUB_PREFIX: ${PORTAL_SUB_PREFIX}
       KASM_PORT: ${KASM_PORT}
     volumes:
       - ${SEC_CACHE}/portal/traefik:/etc/traefik/dynamic:ro
@@ -593,11 +599,11 @@ services:
       - "${PORTAL_HTTPS_PORT}:${PORTAL_HTTPS_PORT}"
     networks:
       sec_frontend:
-        aliases: ["auth.${PORTAL_DOMAIN}"]   # containers reach SSO without leaving Docker
+        aliases: ["${PORTAL_SUB_PREFIX}auth.${PORTAL_DOMAIN}"]   # containers reach SSO without leaving Docker
       sec_internal:
-        aliases: ["auth.${PORTAL_DOMAIN}"]   # DefectDojo backends are internal-only
+        aliases: ["${PORTAL_SUB_PREFIX}auth.${PORTAL_DOMAIN}"]   # DefectDojo backends are internal-only
     labels:
-      net.unraid.docker.webui: "https://home.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}"
+      net.unraid.docker.webui: "https://${PORTAL_SUB_PREFIX}home.${PORTAL_DOMAIN}${PORTAL_URL_PORT}"
 
   ak-postgres:
     <<: *common
@@ -636,7 +642,8 @@ services:
       AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
       # read by the sec-suite blueprint (!Env)
       PORTAL_DOMAIN: ${PORTAL_DOMAIN}
-      PORTAL_HTTPS_PORT: ${PORTAL_HTTPS_PORT}
+      PORTAL_SUB_PREFIX: ${PORTAL_SUB_PREFIX}
+      PORTAL_URL_PORT: ${PORTAL_URL_PORT}
       DD_OIDC_SECRET: ${DD_OIDC_SECRET}
       OPENWEBUI_OIDC_SECRET: ${OPENWEBUI_OIDC_SECRET}
     volumes:
@@ -671,13 +678,28 @@ services:
       <<: *tz
       PUID: ${PUID}
       PGID: ${PGID}
-      HOMEPAGE_ALLOWED_HOSTS: home.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT},${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}
+      HOMEPAGE_ALLOWED_HOSTS: ${PORTAL_SUB_PREFIX}home.${PORTAL_DOMAIN},${PORTAL_SUB_PREFIX}home.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}
+      HOMEPAGE_VAR_PREFIX: ${PORTAL_SUB_PREFIX}
       HOMEPAGE_VAR_DOMAIN: ${PORTAL_DOMAIN}
-      HOMEPAGE_VAR_PORT: ${PORTAL_HTTPS_PORT}
+      HOMEPAGE_VAR_URLPORT: ${PORTAL_URL_PORT}
     volumes:
       - ${SEC_CACHE}/portal/homepage:/app/config
     networks: [sec_frontend, sec_internal]
     depends_on: [socket-proxy]
+
+  # --- Cloudflare Tunnel (profile: remote) ----------------------------------
+  # Outbound-only connection to Cloudflare; no router ports opened. Put a
+  # Cloudflare Access policy in front of every sec-* hostname (docs §3).
+  cloudflared:
+    <<: *common
+    image: cloudflare/cloudflared:${CLOUDFLARED_TAG}
+    container_name: sec-cloudflared
+    profiles: ["remote"]
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    networks: [sec_frontend]
+    depends_on: [traefik]
 
   # ===========================================================================
   #  LAB TARGETS — reachable only from Kasm sessions via sec_lab

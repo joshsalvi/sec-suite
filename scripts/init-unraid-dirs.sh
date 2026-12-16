@@ -54,6 +54,23 @@ if [[ ! -f "$ENV_FILE" ]]; then
     [[ -n "$val" ]] && setkv "$key" "$val"
   done < <(grep -oE '^[A-Z0-9_]+' "${SRC_DIR}/.env.example" | sort -u)
 
+  # Portal mode. Cloudflare: tunnel token + a real domain → sec-<app>.<domain>, no port.
+  # LAN: <app>.<domain>:<PORTAL_HTTPS_PORT>.
+  envv() { grep -E "^$1=" "$ENV_FILE" | tail -n1 | cut -d= -f2-; }
+  if [[ -n "$(envv CLOUDFLARE_TUNNEL_TOKEN)" ]]; then
+    if [[ "$(envv PORTAL_DOMAIN)" == *sslip.io ]]; then
+      red "CLOUDFLARE_TUNNEL_TOKEN is set but PORTAL_DOMAIN is still sslip.io — set it to your Cloudflare domain."
+      rm -f "$ENV_FILE"; exit 1
+    fi
+    [[ -n "${PORTAL_SUB_PREFIX:-}" ]] || setkv PORTAL_SUB_PREFIX "sec-"
+    setkv PORTAL_URL_PORT ""
+    profiles="$(envv COMPOSE_PROFILES)"
+    [[ ",${profiles}," == *",remote,"* ]] || setkv COMPOSE_PROFILES "${profiles},remote"
+    green "Cloudflare mode: https://$(envv PORTAL_SUB_PREFIX)home.$(envv PORTAL_DOMAIN)"
+  else
+    setkv PORTAL_URL_PORT ":$(envv PORTAL_HTTPS_PORT)"
+  fi
+
   # Secrets: 24 alnum + ".Aa1" satisfies the Wazuh API complexity rule
   while grep -q '__GENERATE__' "$ENV_FILE"; do sed -i "0,/__GENERATE__/s//$(rand 24).Aa1/" "$ENV_FILE"; done
   while grep -q '__GENERATE64__' "$ENV_FILE"; do sed -i "0,/__GENERATE64__/s//$(rand 64)/" "$ENV_FILE"; done

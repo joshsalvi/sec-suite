@@ -40,13 +40,13 @@ status_page() {
   local env="${SEC_BULK}/stack/.env" www=/srv/www
   mkdir -p "$www"
   get() { grep -E "^$1=" "$env" 2>/dev/null | tail -n1 | cut -d= -f2-; }
-  local D P C; D="$(get PORTAL_DOMAIN)"; P="$(get PORTAL_HTTPS_PORT)"; C="$(get SEC_CACHE)"
+  local D X U C; D="$(get PORTAL_DOMAIN)"; X="$(get PORTAL_SUB_PREFIX)"; U="$(get PORTAL_URL_PORT)"; C="$(get SEC_CACHE)"
   [[ -f "$C/portal/certs/ca.crt" ]] && cp -f "$C/portal/certs/ca.crt" "$www/sec-suite-ca.crt"
   cp -f "$LOG" "$www/install.log" 2>/dev/null
   cp -f "$SRC/docs/DEPLOYMENT.md" "$www/DEPLOYMENT.md"
   local rows="" n
   for n in home auth kasm wazuh dojo pwndoc ai traefik; do
-    rows+="<tr><td>${n}</td><td><a href=\"https://${n}.${D}:${P}\">https://${n}.${D}:${P}</a></td></tr>"
+    rows+="<tr><td>${n}</td><td><a href=\"https://${X}${n}.${D}${U}\">https://${X}${n}.${D}${U}</a></td></tr>"
   done
   local ps; ps="$(docker ps -a --filter name=sec- --format '{{.Names}}\t{{.Status}}' | sort | sed 's/&/\&amp;/g; s/</\&lt;/g')"
   cat > "$www/index.html" <<HTML
@@ -56,9 +56,9 @@ status_page() {
 a{color:#7cc4ff}table{border-collapse:collapse;width:100%}td{padding:.3rem .6rem;border-bottom:1px solid #333}
 pre{background:#1b1b1b;padding:1rem;overflow:auto}code{background:#1b1b1b;padding:0 .3rem}</style></head><body>
 <h1>sec-suite ${VERSION}</h1>
-<p><b>1.</b> Install the local CA on this device: <a href="sec-suite-ca.crt">sec-suite-ca.crt</a>
+<p><b>1.</b> LAN mode only (skip with Cloudflare): install the local CA on this device: <a href="sec-suite-ca.crt">sec-suite-ca.crt</a>
 (macOS: Keychain → System → Always Trust; Windows: Trusted Root Certification Authorities; iOS: Settings → General → About → Certificate Trust Settings).</p>
-<p><b>2.</b> Sign in at <a href="https://home.${D}:${P}">https://home.${D}:${P}</a> as <code>akadmin</code>.
+<p><b>2.</b> Sign in at <a href="https://${X}home.${D}${U}">https://${X}home.${D}${U}</a> as <code>akadmin</code>.
 The password is <code>AUTHENTIK_ADMIN_PASSWORD</code> in <code>${SEC_BULK}/stack/.env</code> (not shown here).</p>
 <h2>Apps</h2><table>${rows}</table>
 <h2>Containers</h2><pre>${ps:-none running}</pre>

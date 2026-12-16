@@ -5,6 +5,7 @@ One-click setup for **sec-suite** on Unraid: a modular security lab and reportin
 | Module | Apps |
 |---|---|
 | portal | Traefik, Authentik SSO, Homepage: one URL and one login |
+| remote | Cloudflare Tunnel for access from anywhere |
 | workspace | Kasm Workspaces (Kali, Parrot in the browser) |
 | nsm | Suricata IDS + Wazuh 4.14 SIEM |
 | defense | CrowdSec |

@@ -1,6 +1,8 @@
 # Traefik dynamic config (file provider, Go-templated).
-# PORTAL_DOMAIN / PORTAL_HTTPS_PORT come from the traefik container env.
-{{ $d := env "PORTAL_DOMAIN" }}
+# Hostnames are <PORTAL_SUB_PREFIX><app>.<PORTAL_DOMAIN>, e.g. kasm.sec.192-168-1-224.sslip.io
+# (LAN mode) or sec-kasm.example.com (Cloudflare mode). Values come from the
+# traefik container env.
+{{ $d := env "PORTAL_DOMAIN" }}{{ $p := env "PORTAL_SUB_PREFIX" }}
 http:
   middlewares:
     authentik:
@@ -22,64 +24,64 @@ http:
   routers:
     # Authentik itself — never behind forward auth
     auth:
-      rule: Host(`auth.{{ $d }}`)
-      entryPoints: [websecure]
+      rule: Host(`{{ $p }}auth.{{ $d }}`)
+      entryPoints: [websecure, websecure-int]
       service: authentik
       tls: {}
     # Outpost callback path on every protected host
     outpost:
-      rule: (Host(`home.{{ $d }}`) || Host(`traefik.{{ $d }}`) || Host(`kasm.{{ $d }}`) || Host(`wazuh.{{ $d }}`) || Host(`dojo.{{ $d }}`) || Host(`pwndoc.{{ $d }}`) || Host(`ai.{{ $d }}`)) && PathPrefix(`/outpost.goauthentik.io/`)
-      entryPoints: [websecure]
+      rule: (Host(`{{ $p }}home.{{ $d }}`) || Host(`{{ $p }}traefik.{{ $d }}`) || Host(`{{ $p }}kasm.{{ $d }}`) || Host(`{{ $p }}wazuh.{{ $d }}`) || Host(`{{ $p }}dojo.{{ $d }}`) || Host(`{{ $p }}pwndoc.{{ $d }}`) || Host(`{{ $p }}ai.{{ $d }}`)) && PathPrefix(`/outpost.goauthentik.io/`)
+      entryPoints: [websecure, websecure-int]
       service: authentik
       priority: 1000
       tls: {}
 
     home:
-      rule: Host(`home.{{ $d }}`) || Host(`{{ $d }}`)
-      entryPoints: [websecure]
+      rule: Host(`{{ $p }}home.{{ $d }}`)
+      entryPoints: [websecure, websecure-int]
       middlewares: [authentik, secure-headers]
       service: homepage
       tls: {}
     traefik:
-      rule: Host(`traefik.{{ $d }}`)
-      entryPoints: [websecure]
+      rule: Host(`{{ $p }}traefik.{{ $d }}`)
+      entryPoints: [websecure, websecure-int]
       middlewares: [authentik]
       service: api@internal
       tls: {}
     kasm:
-      rule: Host(`kasm.{{ $d }}`)
-      entryPoints: [websecure]
+      rule: Host(`{{ $p }}kasm.{{ $d }}`)
+      entryPoints: [websecure, websecure-int]
       middlewares: [authentik]
       service: kasm
       tls: {}
     wazuh:
-      rule: Host(`wazuh.{{ $d }}`)
-      entryPoints: [websecure]
+      rule: Host(`{{ $p }}wazuh.{{ $d }}`)
+      entryPoints: [websecure, websecure-int]
       middlewares: [authentik, secure-headers]
       service: wazuh
       tls: {}
     dojo:
-      rule: Host(`dojo.{{ $d }}`)
-      entryPoints: [websecure]
+      rule: Host(`{{ $p }}dojo.{{ $d }}`)
+      entryPoints: [websecure, websecure-int]
       middlewares: [authentik, secure-headers]
       service: dojo
       tls: {}
     # DefectDojo REST API: token-authenticated, so scanners/CI skip forward auth
     dojo-api:
-      rule: Host(`dojo.{{ $d }}`) && PathPrefix(`/api/`)
-      entryPoints: [websecure]
+      rule: Host(`{{ $p }}dojo.{{ $d }}`) && PathPrefix(`/api/`)
+      entryPoints: [websecure, websecure-int]
       service: dojo
       priority: 500
       tls: {}
     pwndoc:
-      rule: Host(`pwndoc.{{ $d }}`)
-      entryPoints: [websecure]
+      rule: Host(`{{ $p }}pwndoc.{{ $d }}`)
+      entryPoints: [websecure, websecure-int]
       middlewares: [authentik, secure-headers]
       service: pwndoc
       tls: {}
     ai:
-      rule: Host(`ai.{{ $d }}`)
-      entryPoints: [websecure]
+      rule: Host(`{{ $p }}ai.{{ $d }}`)
+      entryPoints: [websecure, websecure-int]
       middlewares: [authentik, secure-headers]
       service: openwebui
       tls: {}
