@@ -129,7 +129,17 @@ for d in "${BULK_DIRS[@]}";  do mkdir -p "${SEC_BULK}/${d}";  done
 mkdir -p "$OLLAMA_MODELS_DIR"
 
 # ---- 3. Ownership -------------------------------------------------------------
-chown -R "${PUID}:${PGID}" "${SEC_BULK}" "${SEC_CACHE}/suricata" "${SEC_CACHE}/portal/homepage"
+# Only the bulk dirs this script owns — never "${SEC_BULK}" itself: on a pool-only appdata share
+# SEC_BULK and SEC_CACHE are the same folder, and a recursive chown there re-owns Wazuh certs and DBs.
+for d in "${BULK_DIRS[@]}"; do chown -R "${PUID}:${PGID}" "${SEC_BULK}/${d}"; done
+chown "${PUID}:${PGID}" "${SEC_BULK}" "${SEC_BULK}/stack"
+chown -R "${PUID}:${PGID}" "${SEC_CACHE}/suricata" "${SEC_CACHE}/portal/homepage"
+# Wazuh certs (if already generated): indexer/dashboard 1000, manager 999 — as wazuh-certs-tool sets them
+WCERTS="$(envget WAZUH_DIR)/config/wazuh_indexer_ssl_certs"
+if [[ -d "$WCERTS" ]]; then
+  chown -R 1000:1000 "$WCERTS"
+  chown 999:999 "$WCERTS"/wazuh.manager* "$WCERTS"/root-ca-manager* 2>/dev/null || true
+fi
 chown -R 1000:1000 "${SEC_CACHE}/wazuh/indexer-data"                     # wazuh-indexer
 chown -R 1000:1000 "${SEC_CACHE}/authentik/"{data,certs,templates}       # authentik
 chown -R 1001:1001 "${SEC_BULK}/defectdojo/media"                         # defectdojo
