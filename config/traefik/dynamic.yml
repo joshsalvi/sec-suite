@@ -1,0 +1,104 @@
+# Traefik dynamic config (file provider, Go-templated).
+# PORTAL_DOMAIN / PORTAL_HTTPS_PORT come from the traefik container env.
+{{ $d := env "PORTAL_DOMAIN" }}
+http:
+  middlewares:
+    authentik:
+      forwardAuth:
+        address: http://authentik-server:9000/outpost.goauthentik.io/auth/traefik
+        trustForwardHeader: true
+        authResponseHeaders:
+          - X-authentik-username
+          - X-authentik-groups
+          - X-authentik-email
+          - X-authentik-name
+          - X-authentik-uid
+    secure-headers:
+      headers:
+        stsSeconds: 31536000
+        contentTypeNosniff: true
+        referrerPolicy: same-origin
+
+  routers:
+    # Authentik itself — never behind forward auth
+    auth:
+      rule: Host(`auth.{{ $d }}`)
+      entryPoints: [websecure]
+      service: authentik
+      tls: {}
+    # Outpost callback path on every protected host
+    outpost:
+      rule: (Host(`home.{{ $d }}`) || Host(`traefik.{{ $d }}`) || Host(`kasm.{{ $d }}`) || Host(`wazuh.{{ $d }}`) || Host(`dojo.{{ $d }}`) || Host(`pwndoc.{{ $d }}`) || Host(`ai.{{ $d }}`)) && PathPrefix(`/outpost.goauthentik.io/`)
+      entryPoints: [websecure]
+      service: authentik
+      priority: 1000
+      tls: {}
+
+    home:
+      rule: Host(`home.{{ $d }}`) || Host(`{{ $d }}`)
+      entryPoints: [websecure]
+      middlewares: [authentik, secure-headers]
+      service: homepage
+      tls: {}
+    traefik:
+      rule: Host(`traefik.{{ $d }}`)
+      entryPoints: [websecure]
+      middlewares: [authentik]
+      service: api@internal
+      tls: {}
+    kasm:
+      rule: Host(`kasm.{{ $d }}`)
+      entryPoints: [websecure]
+      middlewares: [authentik]
+      service: kasm
+      tls: {}
+    wazuh:
+      rule: Host(`wazuh.{{ $d }}`)
+      entryPoints: [websecure]
+      middlewares: [authentik, secure-headers]
+      service: wazuh
+      tls: {}
+    dojo:
+      rule: Host(`dojo.{{ $d }}`)
+      entryPoints: [websecure]
+      middlewares: [authentik, secure-headers]
+      service: dojo
+      tls: {}
+    # DefectDojo REST API: token-authenticated, so scanners/CI skip forward auth
+    dojo-api:
+      rule: Host(`dojo.{{ $d }}`) && PathPrefix(`/api/`)
+      entryPoints: [websecure]
+      service: dojo
+      priority: 500
+      tls: {}
+    pwndoc:
+      rule: Host(`pwndoc.{{ $d }}`)
+      entryPoints: [websecure]
+      middlewares: [authentik, secure-headers]
+      service: pwndoc
+      tls: {}
+    ai:
+      rule: Host(`ai.{{ $d }}`)
+      entryPoints: [websecure]
+      middlewares: [authentik, secure-headers]
+      service: openwebui
+      tls: {}
+
+  services:
+    authentik: { loadBalancer: { servers: [{ url: "http://authentik-server:9000" }] } }
+    homepage:  { loadBalancer: { servers: [{ url: "http://homepage:3000" }] } }
+    kasm:      { loadBalancer: { servers: [{ url: "https://kasm:{{ env "KASM_PORT" }}" }] } }
+    wazuh:     { loadBalancer: { servers: [{ url: "https://wazuh.dashboard:5601" }] } }
+    dojo:      { loadBalancer: { servers: [{ url: "http://dd-nginx:8080" }] } }
+    pwndoc:    { loadBalancer: { servers: [{ url: "https://pwndoc-frontend:8443" }] } }
+    openwebui: { loadBalancer: { servers: [{ url: "http://open-webui:8080" }] } }
+
+tls:
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /certs/wildcard.crt
+        keyFile: /certs/wildcard.key
+  options:
+    default:
+      minVersion: VersionTLS12

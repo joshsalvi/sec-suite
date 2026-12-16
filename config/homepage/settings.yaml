@@ -1,0 +1,10 @@
+title: sec-suite
+theme: dark
+color: slate
+headerStyle: clean
+layout:
+  Workspace: { style: row, columns: 2 }
+  Monitoring: { style: row, columns: 3 }
+  Reporting: { style: row, columns: 2 }
+  AI: { style: row, columns: 2 }
+  Platform: { style: row, columns: 2 }

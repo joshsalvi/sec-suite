@@ -1,0 +1,20 @@
+  <!-- sec-suite localfile: inserted by bootstrap-modules.sh -->
+  <!-- Suricata alerts (alert-only EVE). Decoded by Wazuh's built-in json
+       decoder; matched by ruleset 0475-suricata_rules.xml (rule 86600+). -->
+  <localfile>
+    <log_format>json</log_format>
+    <location>/var/log/suricata/eve-alerts.json</location>
+  </localfile>
+
+  <!-- Unraid host syslog: sshd, sudo, kernel, docker, emhttpd, array events -->
+  <localfile>
+    <log_format>syslog</log_format>
+    <location>/host/var/log/syslog</location>
+  </localfile>
+
+  <!-- Unraid WebGUI nginx error log (auth failures, bad requests) -->
+  <localfile>
+    <log_format>syslog</log_format>
+    <location>/host/var/log/nginx/error.log</location>
+  </localfile>
+  <!-- /sec-suite localfile -->

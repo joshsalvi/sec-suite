@@ -1,0 +1,802 @@
+# =============================================================================
+#  sec-suite — Modular Security Assessment, Reporting & NSM stack for Unraid
+#  Target: Unraid 7.x + Docker Compose Manager plugin (docker compose v2)
+#
+#  Profiles (select in .env with COMPOSE_PROFILES=...):
+#    workspace  Kasm Workspaces (Kali / Parrot desktops in the browser)
+#    nsm        Suricata IDS + Wazuh single-node SIEM (manager/indexer/dashboard)
+#    defense    CrowdSec detection engine (detect + alert, no bouncer)
+#    reporting  DefectDojo + PwnDoc
+#    ai         Ollama + Open WebUI
+#    aibridge   PwnDoc MCP server + mcpo (needs `reporting` + `ai`)
+#    lab        Intentionally vulnerable targets on the isolated sec_lab network
+#    portal     Traefik + Authentik SSO + Homepage: one URL, one login
+#
+#  Install: joshsalvi/sec-suite installer (Unraid CA) or scripts/init-unraid-dirs.sh +
+#  scripts/bootstrap-modules.sh. Every host path is absolute (Compose Manager runs
+#  from /boot).
+# =============================================================================
+
+name: sec-suite
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"   # protects docker.img / docker directory from log bloat
+      max-file: "3"
+
+x-tz: &tz
+  TZ: ${TZ}
+
+services:
+
+  # ===========================================================================
+  #  MODULE 1 — GUI WORKSPACE LAYER
+  # ===========================================================================
+  kasm:
+    <<: *common
+    image: lscr.io/linuxserver/kasm:${KASM_TAG}
+    container_name: sec-kasm
+    profiles: ["workspace"]
+    # The ONLY privileged container in the stack: Kasm runs Docker-in-Docker.
+    privileged: true
+    security_opt:
+      - apparmor:rootlesskit
+    stop_grace_period: 90s
+    # GPU toggle (Hashcat / 3D desktops): set KASM_RUNTIME=nvidia and
+    # KASM_GPU_DEVICES=all (or a GPU UUID from `nvidia-smi -L`) in .env.
+    runtime: ${KASM_RUNTIME}
+    environment:
+      <<: *tz
+      KASM_PORT: ${KASM_PORT}              # must equal BOTH sides of the port map
+      DOCKER_MTU: ${DOCKER_MTU}
+      NVIDIA_VISIBLE_DEVICES: ${KASM_GPU_DEVICES}
+      NVIDIA_DRIVER_CAPABILITIES: all
+    # Alternative GPU syntax (compose-spec device reservation). Use EITHER this
+    # OR the runtime/env toggle above, not both:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    volumes:
+      # /opt MUST live on the cache pool (or a single disk), never /mnt/user:
+      # the inner Docker storage driver breaks on the FUSE user-share layer.
+      - ${SEC_CACHE}/kasm/opt:/opt
+      - ${SEC_CACHE}/kasm/profiles:/profiles
+      # Shared folders exposed to sessions via Kasm "Volume Mappings":
+      - ${SEC_BULK}/wordlists:/shared/wordlists:ro
+      - ${SEC_BULK}/scan-output:/shared/scan-output
+    ports:
+      - "${UI_BIND}:${KASM_SETUP_PORT}:3000"          # first-run wizard (https)
+      - "${UI_BIND}:${KASM_PORT}:${KASM_PORT}"        # main UI (https)
+    networks:
+      sec_frontend: {}
+      sec_lab:
+        ipv4_address: 172.31.30.2           # sessions reach lab targets through Kasm
+    labels:
+      net.unraid.docker.webui: "https://[IP]:[PORT:${KASM_PORT}]"
+
+  # ===========================================================================
+  #  MODULE 2 — NETWORK SECURITY MONITORING & DEFENSE
+  # ===========================================================================
+
+  # --- Suricata IDS ------------------------------------------------------------
+  # network_mode: host is required to sniff a host NIC. A macvlan child cannot
+  # see the parent's traffic, so macvlan is NOT a substitute for sniffing.
+  # Best visibility: plug a switch SPAN/mirror port into a spare NIC that has
+  # no IP in Unraid Network Settings, then set SURICATA_IFACE to that NIC.
+  # Without SPAN, Suricata only sees traffic to/from Tower and its containers.
+  suricata:
+    <<: *common
+    image: jasonish/suricata:${SURICATA_TAG}
+    container_name: sec-suricata
+    profiles: ["nsm"]
+    network_mode: host
+    cap_add: [NET_ADMIN, NET_RAW, SYS_NICE]   # scoped caps, no privileged
+    environment:
+      <<: *tz
+      PUID: ${PUID}
+      PGID: ${PGID}
+      # Extra flags appended by the image entrypoint. "-k none" disables
+      # checksum validation (offloaded/bridged traffic otherwise drops).
+      # Watch the lab bridge too:  -i br-sec-lab
+      SURICATA_OPTIONS: "-i ${SURICATA_IFACE} ${SURICATA_EXTRA_OPTS}"
+    volumes:
+      - ${SEC_CACHE}/suricata/etc:/etc/suricata
+      - ${SEC_CACHE}/suricata/lib:/var/lib/suricata
+      - ${SEC_CACHE}/suricata/log:/var/log/suricata
+
+  # --- Wazuh single-node (4.14.x) --------------------------------------------
+  # Service names (wazuh.manager / wazuh.indexer / wazuh.dashboard) must stay
+  # as-is: the generated TLS certificates are issued to those hostnames.
+  wazuh.manager:
+    <<: *common
+    image: wazuh/wazuh-manager:${WAZUH_VERSION}
+    container_name: sec-wazuh-manager
+    hostname: wazuh.manager
+    profiles: ["nsm"]
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 655360, hard: 655360 }
+    environment:
+      <<: *tz
+      INDEXER_URL: https://wazuh.indexer:9200
+      INDEXER_USERNAME: admin
+      INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD}
+      FILEBEAT_SSL_VERIFICATION_MODE: full
+      SSL_CERTIFICATE_AUTHORITIES: /etc/ssl/root-ca.pem
+      SSL_CERTIFICATE: /etc/ssl/filebeat.pem
+      SSL_KEY: /etc/ssl/filebeat.key
+      API_USERNAME: wazuh-wui
+      API_PASSWORD: ${WAZUH_API_PASSWORD}
+    volumes:
+      - wazuh_api_configuration:/var/ossec/api/configuration
+      - wazuh_etc:/var/ossec/etc
+      - wazuh_logs:/var/ossec/logs
+      - wazuh_queue:/var/ossec/queue
+      - wazuh_var_multigroups:/var/ossec/var/multigroups
+      - wazuh_integrations:/var/ossec/integrations
+      - wazuh_active_response:/var/ossec/active-response/bin
+      - wazuh_agentless:/var/ossec/agentless
+      - wazuh_wodles:/var/ossec/wodles
+      - filebeat_etc:/etc/filebeat
+      - filebeat_var:/var/lib/filebeat
+      - ${WAZUH_DIR}/config/wazuh_indexer_ssl_certs/root-ca-manager.pem:/etc/ssl/root-ca.pem:ro
+      - ${WAZUH_DIR}/config/wazuh_indexer_ssl_certs/wazuh.manager.pem:/etc/ssl/filebeat.pem:ro
+      - ${WAZUH_DIR}/config/wazuh_indexer_ssl_certs/wazuh.manager-key.pem:/etc/ssl/filebeat.key:ro
+      # Patched by bootstrap-modules.sh (adds Suricata + Unraid localfile blocks)
+      - ${WAZUH_DIR}/config/wazuh_cluster/wazuh_manager.conf:/wazuh-config-mount/etc/ossec.conf
+      # Log sources (read-only)
+      - ${SEC_CACHE}/suricata/log:/var/log/suricata:ro
+      - /var/log:/host/var/log:ro
+    ports:
+      - "1514:1514"          # agent event channel
+      - "1515:1515"          # agent enrollment
+      # - "55000:55000"      # Wazuh API — only if something outside the stack needs it
+      # - "514:514/udp"      # syslog receiver — conflicts if Unraid's syslog server uses 514
+    networks: [sec_frontend, sec_internal]
+    depends_on: [wazuh.indexer]
+
+  wazuh.indexer:
+    <<: *common
+    image: wazuh/wazuh-indexer:${WAZUH_VERSION}
+    container_name: sec-wazuh-indexer
+    hostname: wazuh.indexer
+    profiles: ["nsm"]
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65536, hard: 65536 }
+    environment:
+      <<: *tz
+      OPENSEARCH_JAVA_OPTS: "-Xms${WAZUH_INDEXER_HEAP} -Xmx${WAZUH_INDEXER_HEAP}"
+    volumes:
+      - ${SEC_CACHE}/wazuh/indexer-data:/var/lib/wazuh-indexer   # SIEM indices on NVMe
+      - ${WAZUH_DIR}/config/wazuh_indexer_ssl_certs/root-ca.pem:/usr/share/wazuh-indexer/config/certs/root-ca.pem:ro
+      - ${WAZUH_DIR}/config/wazuh_indexer_ssl_certs/wazuh.indexer-key.pem:/usr/share/wazuh-indexer/config/certs/wazuh.indexer.key:ro
+      - ${WAZUH_DIR}/config/wazuh_indexer_ssl_certs/wazuh.indexer.pem:/usr/share/wazuh-indexer/config/certs/wazuh.indexer.pem:ro
+      - ${WAZUH_DIR}/config/wazuh_indexer_ssl_certs/admin.pem:/usr/share/wazuh-indexer/config/certs/admin.pem:ro
+      - ${WAZUH_DIR}/config/wazuh_indexer_ssl_certs/admin-key.pem:/usr/share/wazuh-indexer/config/certs/admin-key.pem:ro
+      - ${WAZUH_DIR}/config/wazuh_indexer/wazuh.indexer.yml:/usr/share/wazuh-indexer/config/opensearch.yml
+      - ${WAZUH_DIR}/config/wazuh_indexer/internal_users.yml:/usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml
+    # 9200 deliberately NOT published: only manager + dashboard talk to it.
+    networks: [sec_internal]
+    healthcheck:
+      # 401 = up but unauthenticated, which is all we need to know
+      test: ["CMD-SHELL", "curl -sk -o /dev/null -w '%{http_code}' https://localhost:9200 | grep -qE '200|401'"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 90s
+
+  wazuh.dashboard:
+    <<: *common
+    image: wazuh/wazuh-dashboard:${WAZUH_VERSION}
+    container_name: sec-wazuh-dashboard
+    hostname: wazuh.dashboard
+    profiles: ["nsm"]
+    environment:
+      <<: *tz
+      INDEXER_USERNAME: admin
+      INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD}
+      WAZUH_API_URL: https://wazuh.manager
+      DASHBOARD_USERNAME: kibanaserver
+      DASHBOARD_PASSWORD: ${WAZUH_DASHBOARD_PASSWORD}
+      API_USERNAME: wazuh-wui
+      API_PASSWORD: ${WAZUH_API_PASSWORD}
+    volumes:
+      - ${WAZUH_DIR}/config/wazuh_indexer_ssl_certs/wazuh.dashboard.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard.pem:ro
+      - ${WAZUH_DIR}/config/wazuh_indexer_ssl_certs/wazuh.dashboard-key.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard-key.pem:ro
+      - ${WAZUH_DIR}/config/wazuh_indexer_ssl_certs/root-ca.pem:/usr/share/wazuh-dashboard/certs/root-ca.pem:ro
+      - ${WAZUH_DIR}/config/wazuh_dashboard/opensearch_dashboards.yml:/usr/share/wazuh-dashboard/config/opensearch_dashboards.yml
+      - ${WAZUH_DIR}/config/wazuh_dashboard/wazuh.yml:/usr/share/wazuh-dashboard/data/wazuh/config/wazuh.yml
+      - wazuh_dashboard_config:/usr/share/wazuh-dashboard/data/wazuh/config
+      - wazuh_dashboard_custom:/usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom
+    ports:
+      - "${UI_BIND}:${WAZUH_DASHBOARD_PORT}:5601"
+    networks: [sec_frontend, sec_internal]
+    depends_on:
+      wazuh.indexer:
+        condition: service_healthy
+      wazuh.manager:
+        condition: service_started
+    labels:
+      net.unraid.docker.webui: "https://[IP]:[PORT:${WAZUH_DASHBOARD_PORT}]"
+
+  # --- CrowdSec (optional active-defense profile) -----------------------------
+  # Detect + alert only. No bouncer is installed, so nothing gets blocked until
+  # you add one (see DEPLOYMENT.md §7). LAPI is not published.
+  crowdsec:
+    <<: *common
+    image: crowdsecurity/crowdsec:${CROWDSEC_TAG}
+    container_name: sec-crowdsec
+    profiles: ["defense"]
+    environment:
+      <<: *tz
+      COLLECTIONS: ${CROWDSEC_COLLECTIONS}
+      GID: ${PGID}
+    volumes:
+      - ${SEC_CACHE}/crowdsec/config:/etc/crowdsec
+      - ${SEC_CACHE}/crowdsec/data:/var/lib/crowdsec/data
+      - ${SEC_BULK}/stack/config/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/sec-suite.yaml:ro
+      - /var/log:/var/log/host:ro
+      - ${SEC_CACHE}/portal/traefik-logs:/var/log/traefik:ro   # portal access log
+      # Reverse-proxy logs (uncomment and edit to your proxy's log folder):
+      # - /mnt/user/appdata/NginxProxyManager/log:/var/log/rproxy:ro
+    networks: [sec_frontend]   # egress for hub + community blocklist; no ports
+
+  # ===========================================================================
+  #  MODULE 3 — VULNERABILITY MANAGEMENT & REPORTING
+  # ===========================================================================
+
+  # --- DefectDojo ----------------------------------------------------------------
+  dd-initializer:
+    image: ${DD_IMAGE_REGISTRY}/defectdojo/defectdojo-django:${DD_VERSION}
+    container_name: sec-dd-initializer
+    profiles: ["reporting"]
+    restart: "no"
+    entrypoint: ["/wait-for-it.sh", "dd-postgres:5432", "--", "/entrypoint-initializer.sh"]
+    environment: &dd_env
+      DD_DATABASE_URL: postgresql://defectdojo:${DD_DB_PASSWORD}@dd-postgres:5432/defectdojo
+      DD_DATABASE_HOST: dd-postgres
+      DD_DATABASE_PORT: "5432"
+      DD_CELERY_BROKER_URL: redis://dd-valkey:6379/0
+      DD_CACHE_URL: redis://dd-valkey:6379/1
+      DD_SECRET_KEY: ${DD_SECRET_KEY}
+      DD_CREDENTIAL_AES_256_KEY: ${DD_CREDENTIAL_AES_256_KEY}
+      DD_DATABASE_READINESS_TIMEOUT: "60"
+      DD_ADMIN_USER: ${DD_ADMIN_USER}
+      DD_ADMIN_MAIL: ${DD_ADMIN_MAIL}
+      DD_ADMIN_PASSWORD: ${DD_ADMIN_PASSWORD}
+      DD_ADMIN_FIRST_NAME: Admin
+      DD_ADMIN_LAST_NAME: User
+      DD_INITIALIZE: "true"
+      DD_ALLOWED_HOSTS: "*"
+      DD_CSRF_TRUSTED_ORIGINS: http://${HOST_IP}:${DD_HTTP_PORT},https://dojo.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}
+      DD_DEBUG: "False"
+      DD_DJANGO_METRICS_ENABLED: "False"
+      # SSO via Authentik (portal profile). Button: "Login with OIDC"
+      DD_SOCIAL_AUTH_OIDC_AUTH_ENABLED: ${SSO_ENABLED}
+      DD_SOCIAL_AUTH_OIDC_OIDC_ENDPOINT: https://auth.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}/application/o/defectdojo/
+      DD_SOCIAL_AUTH_OIDC_KEY: defectdojo
+      DD_SOCIAL_AUTH_OIDC_SECRET: ${DD_OIDC_SECRET}
+      DD_SOCIAL_AUTH_REDIRECT_IS_HTTPS: ${SSO_ENABLED}
+      DD_SOCIAL_AUTH_CREATE_USER_MAPPING: username
+      REQUESTS_CA_BUNDLE: /certs/ca-bundle.pem
+      SSL_CERT_FILE: /certs/ca-bundle.pem
+    volumes:
+      - ${SEC_CACHE}/defectdojo/extra_settings:/app/docker/extra_settings
+      - ${SEC_CACHE}/portal/certs/ca-bundle.pem:/certs/ca-bundle.pem:ro
+    networks: [sec_internal]
+    depends_on: [dd-postgres]
+
+  dd-uwsgi:
+    <<: *common
+    image: ${DD_IMAGE_REGISTRY}/defectdojo/defectdojo-django:${DD_VERSION}
+    container_name: sec-dd-uwsgi
+    profiles: ["reporting"]
+    entrypoint: ["/wait-for-it.sh", "dd-postgres:5432", "-t", "60", "--", "/entrypoint-uwsgi.sh"]
+    environment: *dd_env
+    volumes:
+      - ${SEC_CACHE}/defectdojo/extra_settings:/app/docker/extra_settings
+      - ${SEC_CACHE}/portal/certs/ca-bundle.pem:/certs/ca-bundle.pem:ro
+      - ${SEC_BULK}/defectdojo/media:/app/media
+    networks: [sec_internal]
+    depends_on:
+      dd-initializer: { condition: service_completed_successfully }
+      dd-postgres: { condition: service_healthy }
+      dd-valkey: { condition: service_healthy }
+
+  dd-celerybeat:
+    <<: *common
+    image: ${DD_IMAGE_REGISTRY}/defectdojo/defectdojo-django:${DD_VERSION}
+    container_name: sec-dd-celerybeat
+    profiles: ["reporting"]
+    entrypoint: ["/wait-for-it.sh", "dd-postgres:5432", "-t", "60", "--", "/entrypoint-celery-beat.sh"]
+    environment: *dd_env
+    volumes:
+      - ${SEC_CACHE}/defectdojo/extra_settings:/app/docker/extra_settings
+      - ${SEC_CACHE}/portal/certs/ca-bundle.pem:/certs/ca-bundle.pem:ro
+    networks: [sec_internal]
+    depends_on:
+      dd-initializer: { condition: service_completed_successfully }
+      dd-postgres: { condition: service_healthy }
+      dd-valkey: { condition: service_healthy }
+
+  dd-celeryworker:
+    <<: *common
+    image: ${DD_IMAGE_REGISTRY}/defectdojo/defectdojo-django:${DD_VERSION}
+    container_name: sec-dd-celeryworker
+    profiles: ["reporting"]
+    entrypoint: ["/wait-for-it.sh", "dd-postgres:5432", "-t", "60", "--", "/entrypoint-celery-worker.sh"]
+    environment: *dd_env
+    volumes:
+      - ${SEC_CACHE}/defectdojo/extra_settings:/app/docker/extra_settings
+      - ${SEC_CACHE}/portal/certs/ca-bundle.pem:/certs/ca-bundle.pem:ro
+      - ${SEC_BULK}/defectdojo/media:/app/media
+    networks: [sec_internal]
+    depends_on:
+      dd-initializer: { condition: service_completed_successfully }
+      dd-postgres: { condition: service_healthy }
+      dd-valkey: { condition: service_healthy }
+
+  dd-nginx:
+    <<: *common
+    image: ${DD_IMAGE_REGISTRY}/defectdojo/defectdojo-nginx:${DD_VERSION}
+    container_name: sec-dd-nginx
+    profiles: ["reporting"]
+    environment:
+      NGINX_METRICS_ENABLED: "false"
+      DD_UWSGI_HOST: dd-uwsgi
+      DD_UWSGI_PORT: "3031"
+    volumes:
+      - ${SEC_BULK}/defectdojo/media:/usr/share/nginx/html/media
+    ports:
+      - "${UI_BIND}:${DD_HTTP_PORT}:8080"
+    networks: [sec_frontend, sec_internal]
+    depends_on: [dd-uwsgi]
+    labels:
+      net.unraid.docker.webui: "http://[IP]:[PORT:${DD_HTTP_PORT}]"
+
+  dd-postgres:
+    <<: *common
+    image: postgres:18-alpine
+    container_name: sec-dd-postgres
+    profiles: ["reporting"]
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_DB: defectdojo
+      POSTGRES_USER: defectdojo
+      POSTGRES_PASSWORD: ${DD_DB_PASSWORD}
+    volumes:
+      - ${SEC_CACHE}/defectdojo/postgres:/var/lib/postgresql/data
+    networks: [sec_internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U defectdojo -d defectdojo"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  dd-valkey:
+    <<: *common
+    image: valkey/valkey:9.1.2-alpine
+    container_name: sec-dd-valkey
+    profiles: ["reporting"]
+    volumes:
+      - ${SEC_CACHE}/defectdojo/valkey:/data
+    networks: [sec_internal]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # --- PwnDoc (upstream publishes no images; sec-suite CI builds them from
+  #     github.com/pwndoc/pwndoc and pushes PWNDOC_IMAGE-backend/-frontend) ---
+  # Service names `mongodb` and `pwndoc-backend` are hard-coded upstream
+  # (backend DB host, frontend nginx proxy target) — do not rename.
+  mongodb:
+    <<: *common
+    image: mongo:4.2.15             # upstream pin; PwnDoc's driver is tested against 4.2
+    container_name: sec-pwndoc-mongo
+    profiles: ["reporting"]
+    command: ["--wiredTigerCacheSizeGB", "1"]
+    environment:
+      MONGO_INITDB_DATABASE: pwndoc
+    volumes:
+      - ${SEC_CACHE}/pwndoc/mongo-data:/data/db
+    networks: [sec_internal]
+    mem_limit: 3g
+    healthcheck:
+      test: ["CMD-SHELL", "mongo --quiet --eval 'db.runCommand({ping:1}).ok' | grep -q 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  pwndoc-backend:
+    <<: *common
+    image: ${PWNDOC_IMAGE}-backend:${PWNDOC_TAG}
+    container_name: sec-pwndoc-backend
+    profiles: ["reporting"]
+    environment:
+      <<: *tz
+      DB_SERVER: mongodb
+      DB_NAME: pwndoc
+    volumes:
+      - ${SEC_BULK}/pwndoc/report-templates:/app/report-templates
+      - ${SEC_CACHE}/pwndoc/config:/app/src/config
+    networks: [sec_internal]
+    depends_on:
+      mongodb: { condition: service_healthy }
+
+  pwndoc-frontend:
+    <<: *common
+    image: ${PWNDOC_IMAGE}-frontend:${PWNDOC_TAG}
+    container_name: sec-pwndoc-frontend
+    profiles: ["reporting"]
+    ports:
+      - "${UI_BIND}:${PWNDOC_PORT}:8443"
+    networks: [sec_frontend, sec_internal]
+    depends_on: [pwndoc-backend]
+    labels:
+      net.unraid.docker.webui: "https://[IP]:[PORT:${PWNDOC_PORT}]"
+
+  # ===========================================================================
+  #  MODULE 4 — LOCAL AI LAYER
+  # ===========================================================================
+  ollama:
+    <<: *common
+    image: ollama/ollama:${OLLAMA_TAG}
+    container_name: sec-ollama
+    profiles: ["ai"]
+    # GPU toggle: OLLAMA_RUNTIME=nvidia + OLLAMA_GPU_DEVICES=all in .env.
+    # Requires the Unraid "Nvidia-Driver" plugin (registers the nvidia runtime).
+    runtime: ${OLLAMA_RUNTIME}
+    environment:
+      <<: *tz
+      NVIDIA_VISIBLE_DEVICES: ${OLLAMA_GPU_DEVICES}
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      OLLAMA_KEEP_ALIVE: 10m
+      OLLAMA_MAX_LOADED_MODELS: "1"     # 12 GB RTX 3060 is shared with other workloads
+    # Alternative GPU syntax — use EITHER this OR the runtime/env toggle:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    volumes:
+      - ${OLLAMA_MODELS_DIR}:/root/.ollama
+    # NO ports published. sec_ai_net is internal (no egress). sec_egress is a
+    # plain bridge with no published ports, used only so `ollama pull` can reach
+    # the registry. For a fully air-gapped Ollama, remove sec_egress after
+    # pulling your models and recreate the container.
+    networks: [sec_ai_net, sec_egress]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  open-webui:
+    <<: *common
+    image: ghcr.io/open-webui/open-webui:${OPENWEBUI_TAG}
+    container_name: sec-open-webui
+    profiles: ["ai"]
+    environment:
+      <<: *tz
+      OLLAMA_BASE_URL: http://ollama:11434
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY}
+      ENABLE_SIGNUP: "false"            # first account created becomes admin
+      ANONYMIZED_TELEMETRY: "false"
+      WEBUI_URL: https://ai.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}
+      # SSO via Authentik (portal profile). New SSO users land as "pending".
+      ENABLE_OAUTH_SIGNUP: ${SSO_ENABLED}
+      OAUTH_MERGE_ACCOUNTS_BY_EMAIL: "true"
+      OAUTH_PROVIDER_NAME: Authentik
+      OAUTH_CLIENT_ID: open-webui
+      OAUTH_CLIENT_SECRET: ${OPENWEBUI_OIDC_SECRET}
+      OPENID_PROVIDER_URL: https://auth.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}/application/o/open-webui/.well-known/openid-configuration
+      OAUTH_SCOPES: openid email profile
+      SSL_CERT_FILE: /certs/ca-bundle.pem
+      REQUESTS_CA_BUNDLE: /certs/ca-bundle.pem
+    volumes:
+      - ${SEC_CACHE}/open-webui:/app/backend/data
+      - ${SEC_CACHE}/portal/certs/ca-bundle.pem:/certs/ca-bundle.pem:ro
+    ports:
+      - "${UI_BIND}:${OPENWEBUI_PORT}:8080"
+    networks: [sec_frontend, sec_ai_net]
+    depends_on: [ollama]
+    labels:
+      net.unraid.docker.webui: "http://[IP]:[PORT:${OPENWEBUI_PORT}]"
+
+  # --- PwnDoc <-> LLM bridge (profile: aibridge) ------------------------------
+  # PwnDoc has no built-in LLM setting. This chain gives Open WebUI (and the
+  # Ollama model behind it) tool access to PwnDoc's API:
+  #   Open WebUI -> mcpo (OpenAPI) -> pwndoc-mcp (MCP/SSE) -> PwnDoc API
+  pwndoc-mcp:
+    <<: *common
+    image: ghcr.io/walidfaour/pwndoc-mcp-server:latest   # community project — review before use
+    container_name: sec-pwndoc-mcp
+    profiles: ["aibridge"]
+    command: ["pwndoc-mcp", "serve", "--transport", "sse", "--host", "0.0.0.0", "--port", "8080"]
+    environment:
+      PWNDOC_URL: https://pwndoc-frontend:8443
+      PWNDOC_USERNAME: ${PWNDOC_MCP_USER}
+      PWNDOC_PASSWORD: ${PWNDOC_MCP_PASSWORD}
+      PWNDOC_VERIFY_SSL: "false"        # PwnDoc ships a self-signed cert on an internal net
+      PWNDOC_LOG_LEVEL: INFO
+    networks: [sec_internal, sec_ai_net]
+
+  mcpo-pwndoc:
+    <<: *common
+    image: ghcr.io/open-webui/mcpo:main
+    container_name: sec-mcpo-pwndoc
+    profiles: ["aibridge"]
+    command: ["--port", "8000", "--api-key", "${MCPO_API_KEY}", "--server-type", "sse", "--", "http://pwndoc-mcp:8080/sse"]
+    networks: [sec_ai_net]
+    depends_on: [pwndoc-mcp]
+
+  # ===========================================================================
+  #  PORTAL — one entry point, one login (profile: portal)
+  #  https://home.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}
+  # ===========================================================================
+  socket-proxy:
+    <<: *common
+    image: tecnativa/docker-socket-proxy:latest
+    container_name: sec-socket-proxy
+    profiles: ["portal"]
+    environment:
+      CONTAINERS: "1"     # read-only container list/stats for Homepage
+      POST: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [sec_internal]
+
+  traefik:
+    <<: *common
+    image: traefik:${TRAEFIK_TAG}
+    container_name: sec-traefik
+    profiles: ["portal"]
+    command:
+      - --global.sendAnonymousUsage=false
+      - --log.level=INFO
+      - --accesslog=true
+      - --accesslog.filepath=/logs/access.log
+      - --api.dashboard=true
+      # Internal port == published port, so URLs are identical inside and outside
+      - --entrypoints.web.address=:${PORTAL_HTTP_PORT}
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:${PORTAL_HTTPS_PORT}
+      - --entrypoints.websecure.http.tls=true
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+      # Backends (Kasm, Wazuh, PwnDoc) use self-signed certs on internal nets
+      - --serversTransport.insecureSkipVerify=true
+    environment:
+      PORTAL_DOMAIN: ${PORTAL_DOMAIN}
+      PORTAL_HTTPS_PORT: ${PORTAL_HTTPS_PORT}
+      KASM_PORT: ${KASM_PORT}
+    volumes:
+      - ${SEC_CACHE}/portal/traefik:/etc/traefik/dynamic:ro
+      - ${SEC_CACHE}/portal/certs:/certs:ro
+      - ${SEC_CACHE}/portal/traefik-logs:/logs
+    ports:
+      - "${PORTAL_HTTP_PORT}:${PORTAL_HTTP_PORT}"
+      - "${PORTAL_HTTPS_PORT}:${PORTAL_HTTPS_PORT}"
+    networks:
+      sec_frontend:
+        aliases: ["auth.${PORTAL_DOMAIN}"]   # containers reach SSO without leaving Docker
+      sec_internal:
+        aliases: ["auth.${PORTAL_DOMAIN}"]   # DefectDojo backends are internal-only
+    labels:
+      net.unraid.docker.webui: "https://home.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}"
+
+  ak-postgres:
+    <<: *common
+    image: postgres:16-alpine
+    container_name: sec-authentik-postgres
+    profiles: ["portal"]
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: ${AUTHENTIK_PG_PASSWORD}
+    volumes:
+      - ${SEC_CACHE}/authentik/postgres:/var/lib/postgresql/data
+    networks: [sec_internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U authentik -d authentik"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  authentik-server:
+    <<: *common
+    image: ghcr.io/goauthentik/server:${AUTHENTIK_TAG}
+    container_name: sec-authentik-server
+    profiles: ["portal"]
+    command: server
+    environment: &ak_env
+      <<: *tz
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+      AUTHENTIK_POSTGRESQL__HOST: ak-postgres
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_PG_PASSWORD}
+      AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_ADMIN_EMAIL}
+      AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_ADMIN_PASSWORD}
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      # read by the sec-suite blueprint (!Env)
+      PORTAL_DOMAIN: ${PORTAL_DOMAIN}
+      PORTAL_HTTPS_PORT: ${PORTAL_HTTPS_PORT}
+      DD_OIDC_SECRET: ${DD_OIDC_SECRET}
+      OPENWEBUI_OIDC_SECRET: ${OPENWEBUI_OIDC_SECRET}
+    volumes:
+      - ${SEC_CACHE}/authentik/data:/data
+      - ${SEC_CACHE}/authentik/templates:/templates
+    networks: [sec_frontend, sec_internal]
+    depends_on:
+      ak-postgres: { condition: service_healthy }
+
+  authentik-worker:
+    <<: *common
+    image: ghcr.io/goauthentik/server:${AUTHENTIK_TAG}
+    container_name: sec-authentik-worker
+    profiles: ["portal"]
+    command: worker
+    environment: *ak_env
+    volumes:
+      - ${SEC_CACHE}/authentik/data:/data
+      - ${SEC_CACHE}/authentik/certs:/certs
+      - ${SEC_CACHE}/authentik/templates:/templates
+      - ${SEC_CACHE}/portal/authentik-blueprints:/blueprints/custom:ro
+    networks: [sec_frontend, sec_internal]
+    depends_on:
+      ak-postgres: { condition: service_healthy }
+
+  homepage:
+    <<: *common
+    image: ghcr.io/gethomepage/homepage:${HOMEPAGE_TAG}
+    container_name: sec-homepage
+    profiles: ["portal"]
+    environment:
+      <<: *tz
+      PUID: ${PUID}
+      PGID: ${PGID}
+      HOMEPAGE_ALLOWED_HOSTS: home.${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT},${PORTAL_DOMAIN}:${PORTAL_HTTPS_PORT}
+      HOMEPAGE_VAR_DOMAIN: ${PORTAL_DOMAIN}
+      HOMEPAGE_VAR_PORT: ${PORTAL_HTTPS_PORT}
+    volumes:
+      - ${SEC_CACHE}/portal/homepage:/app/config
+    networks: [sec_frontend, sec_internal]
+    depends_on: [socket-proxy]
+
+  # ===========================================================================
+  #  LAB TARGETS — reachable only from Kasm sessions via sec_lab
+  # ===========================================================================
+  juice-shop:
+    <<: *common
+    image: bkimminich/juice-shop:${JUICESHOP_TAG}
+    container_name: sec-lab-juiceshop
+    profiles: ["lab"]
+    networks:
+      sec_lab:
+        ipv4_address: 172.31.30.10      # http://172.31.30.10:3000
+
+  webgoat:
+    <<: *common
+    image: webgoat/webgoat:${WEBGOAT_TAG}
+    container_name: sec-lab-webgoat
+    profiles: ["lab"]
+    environment:
+      <<: *tz
+    networks:
+      sec_lab:
+        ipv4_address: 172.31.30.11      # http://172.31.30.11:8080/WebGoat
+
+# =============================================================================
+#  MODULE 5 — NETWORKING & SEGMENTATION
+#  Fixed names (no project prefix) and fixed subnets so firewall rules,
+#  Suricata interface names and verification commands are predictable.
+#  Check for overlaps first: docker network inspect $(docker network ls -q) | grep Subnet
+# =============================================================================
+networks:
+  sec_frontend:            # Web UIs, published ports, egress allowed
+    name: sec_frontend
+    driver: bridge
+    ipam:
+      config: [{ subnet: 172.31.10.0/24 }]
+  sec_internal:            # DBs, app backends — no internet egress
+    name: sec_internal
+    driver: bridge
+    internal: true
+    ipam:
+      config: [{ subnet: 172.31.20.0/24 }]
+  sec_ai_net:              # Ollama API + tool bridge — no egress, no DB access
+    name: sec_ai_net
+    driver: bridge
+    internal: true
+    ipam:
+      config: [{ subnet: 172.31.25.0/24 }]
+  sec_egress:              # outbound-only bridge for model pulls (no ports)
+    name: sec_egress
+    driver: bridge
+    ipam:
+      config: [{ subnet: 172.31.26.0/24 }]
+  sec_lab:                 # vulnerable targets — isolated from LAN and internet
+    name: sec_lab
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: br-sec-lab   # stable name for Suricata -i
+    ipam:
+      config: [{ subnet: 172.31.30.0/24 }]
+
+# =============================================================================
+#  Wazuh manager/dashboard volumes: local-driver volumes bind-backed on the
+#  cache pool. Docker copies the image's default content into them on first
+#  mount (plain host bind mounts would start empty and break the manager).
+# =============================================================================
+x-wazuh-vol: &wazuh_vol
+  driver: local
+
+volumes:
+  wazuh_api_configuration:
+    <<: *wazuh_vol
+    name: sec_wazuh_api_configuration
+    driver_opts: { type: none, o: bind, device: "${SEC_CACHE}/wazuh/manager/api_configuration" }
+  wazuh_etc:
+    <<: *wazuh_vol
+    name: sec_wazuh_etc
+    driver_opts: { type: none, o: bind, device: "${SEC_CACHE}/wazuh/manager/etc" }
+  wazuh_logs:
+    <<: *wazuh_vol
+    name: sec_wazuh_logs
+    driver_opts: { type: none, o: bind, device: "${SEC_CACHE}/wazuh/manager/logs" }
+  wazuh_queue:
+    <<: *wazuh_vol
+    name: sec_wazuh_queue
+    driver_opts: { type: none, o: bind, device: "${SEC_CACHE}/wazuh/manager/queue" }
+  wazuh_var_multigroups:
+    <<: *wazuh_vol
+    name: sec_wazuh_var_multigroups
+    driver_opts: { type: none, o: bind, device: "${SEC_CACHE}/wazuh/manager/var_multigroups" }
+  wazuh_integrations:
+    <<: *wazuh_vol
+    name: sec_wazuh_integrations
+    driver_opts: { type: none, o: bind, device: "${SEC_CACHE}/wazuh/manager/integrations" }
+  wazuh_active_response:
+    <<: *wazuh_vol
+    name: sec_wazuh_active_response
+    driver_opts: { type: none, o: bind, device: "${SEC_CACHE}/wazuh/manager/active_response" }
+  wazuh_agentless:
+    <<: *wazuh_vol
+    name: sec_wazuh_agentless
+    driver_opts: { type: none, o: bind, device: "${SEC_CACHE}/wazuh/manager/agentless" }
+  wazuh_wodles:
+    <<: *wazuh_vol
+    name: sec_wazuh_wodles
+    driver_opts: { type: none, o: bind, device: "${SEC_CACHE}/wazuh/manager/wodles" }
+  filebeat_etc:
+    <<: *wazuh_vol
+    name: sec_wazuh_filebeat_etc
+    driver_opts: { type: none, o: bind, device: "${SEC_CACHE}/wazuh/manager/filebeat_etc" }
+  filebeat_var:
+    <<: *wazuh_vol
+    name: sec_wazuh_filebeat_var
+    driver_opts: { type: none, o: bind, device: "${SEC_CACHE}/wazuh/manager/filebeat_var" }
+  wazuh_dashboard_config:
+    <<: *wazuh_vol
+    name: sec_wazuh_dashboard_config
+    driver_opts: { type: none, o: bind, device: "${SEC_CACHE}/wazuh/dashboard/config" }
+  wazuh_dashboard_custom:
+    <<: *wazuh_vol
+    name: sec_wazuh_dashboard_custom
+    driver_opts: { type: none, o: bind, device: "${SEC_CACHE}/wazuh/dashboard/custom" }

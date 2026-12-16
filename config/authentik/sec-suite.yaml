@@ -1,0 +1,100 @@
+# Authentik blueprint: auto-applied by the worker from /blueprints/custom.
+# Creates the forward-auth portal provider (all UIs) and OIDC providers for
+# DefectDojo and Open WebUI. Values come from container env (!Env).
+version: 1
+metadata:
+  name: sec-suite
+  labels:
+    blueprints.goauthentik.io/instantiate: "true"
+entries:
+  # ---- Forward auth (domain level) -------------------------------------------
+  - model: authentik_providers_proxy.proxyprovider
+    id: portal-provider
+    identifiers:
+      name: sec-suite-portal
+    attrs:
+      mode: forward_domain
+      external_host: !Format ["https://auth.%s:%s", !Env PORTAL_DOMAIN, !Env PORTAL_HTTPS_PORT]
+      cookie_domain: !Env PORTAL_DOMAIN
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      access_token_validity: hours=12
+
+  - model: authentik_core.application
+    id: portal-app
+    identifiers:
+      slug: sec-suite-portal
+    attrs:
+      name: sec-suite
+      provider: !KeyOf portal-provider
+      meta_launch_url: !Format ["https://home.%s:%s", !Env PORTAL_DOMAIN, !Env PORTAL_HTTPS_PORT]
+      policy_engine_mode: any
+
+  - model: authentik_outposts.outpost
+    identifiers:
+      managed: goauthentik.io/outposts/embedded
+    attrs:
+      providers:
+        - !KeyOf portal-provider
+      config:
+        authentik_host: !Format ["https://auth.%s:%s", !Env PORTAL_DOMAIN, !Env PORTAL_HTTPS_PORT]
+
+  # ---- OIDC: DefectDojo -----------------------------------------------------
+  - model: authentik_providers_oauth2.oauth2provider
+    id: dojo-provider
+    identifiers:
+      name: defectdojo
+    attrs:
+      client_type: confidential
+      client_id: defectdojo
+      client_secret: !Env DD_OIDC_SECRET
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      sub_mode: user_username
+      include_claims_in_id_token: true
+      redirect_uris:
+        - matching_mode: strict
+          url: !Format ["https://dojo.%s:%s/complete/oidc/", !Env PORTAL_DOMAIN, !Env PORTAL_HTTPS_PORT]
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
+
+  - model: authentik_core.application
+    identifiers:
+      slug: defectdojo
+    attrs:
+      name: DefectDojo
+      provider: !KeyOf dojo-provider
+      meta_launch_url: !Format ["https://dojo.%s:%s/", !Env PORTAL_DOMAIN, !Env PORTAL_HTTPS_PORT]
+
+  # ---- OIDC: Open WebUI -----------------------------------------------------
+  - model: authentik_providers_oauth2.oauth2provider
+    id: owui-provider
+    identifiers:
+      name: open-webui
+    attrs:
+      client_type: confidential
+      client_id: open-webui
+      client_secret: !Env OPENWEBUI_OIDC_SECRET
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      sub_mode: user_email
+      include_claims_in_id_token: true
+      redirect_uris:
+        - matching_mode: strict
+          url: !Format ["https://ai.%s:%s/oauth/oidc/callback", !Env PORTAL_DOMAIN, !Env PORTAL_HTTPS_PORT]
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
+
+  - model: authentik_core.application
+    identifiers:
+      slug: open-webui
+    attrs:
+      name: Open WebUI
+      provider: !KeyOf owui-provider
+      meta_launch_url: !Format ["https://ai.%s:%s/", !Env PORTAL_DOMAIN, !Env PORTAL_HTTPS_PORT]

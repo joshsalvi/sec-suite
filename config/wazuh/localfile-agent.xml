@@ -1,0 +1,12 @@
+<!--
+  Agent variant: use when Suricata runs on a DIFFERENT host that has a Wazuh
+  agent installed. Add inside <ossec_config> in the agent's ossec.conf
+  (Linux: /var/ossec/etc/ossec.conf), then: systemctl restart wazuh-agent
+  Enroll against this stack:  WAZUH_MANAGER=192.168.1.224 (ports 1514/1515)
+-->
+<ossec_config>
+  <localfile>
+    <log_format>json</log_format>
+    <location>/var/log/suricata/eve-alerts.json</location>
+  </localfile>
+</ossec_config>

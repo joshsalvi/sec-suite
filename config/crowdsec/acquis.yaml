@@ -1,0 +1,23 @@
+# CrowdSec acquisition for Unraid host logs (mounted read-only at /var/log/host)
+filenames:
+  - /var/log/host/syslog
+labels:
+  type: syslog
+---
+filenames:
+  - /var/log/host/nginx/error.log
+labels:
+  type: nginx
+---
+# sec-suite portal (Traefik) access log — brute force against the SSO portal
+filenames:
+  - /var/log/traefik/access.log
+labels:
+  type: traefik
+---
+# Other reverse proxy access logs — uncomment after mounting the proxy log folder
+# at /var/log/rproxy in docker-compose.yml (NPM writes proxy-host-*_access.log)
+# filenames:
+#   - /var/log/rproxy/*access.log
+# labels:
+#   type: nginx

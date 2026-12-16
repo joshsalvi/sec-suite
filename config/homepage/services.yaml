@@ -1,0 +1,72 @@
+# {{HOMEPAGE_VAR_DOMAIN}} and {{HOMEPAGE_VAR_PORT}} are filled from container env.
+- Workspace:
+    - Kasm Workspaces:
+        href: https://kasm.{{HOMEPAGE_VAR_DOMAIN}}:{{HOMEPAGE_VAR_PORT}}
+        description: Kali / Parrot desktops in the browser
+        icon: mdi-monitor-dashboard
+        server: tower
+        container: sec-kasm
+    - Lab targets:
+        description: Juice Shop 172.31.30.10:3000 · WebGoat 172.31.30.11:8080 (from Kasm only)
+        icon: mdi-target
+        server: tower
+        container: sec-lab-juiceshop
+
+- Monitoring:
+    - Wazuh:
+        href: https://wazuh.{{HOMEPAGE_VAR_DOMAIN}}:{{HOMEPAGE_VAR_PORT}}
+        description: SIEM — Suricata alerts, host logs, agents
+        icon: mdi-shield-search
+        server: tower
+        container: sec-wazuh-dashboard
+    - Suricata:
+        description: IDS sensor (feeds Wazuh)
+        icon: mdi-radar
+        server: tower
+        container: sec-suricata
+    - CrowdSec:
+        description: Behavior detection on Unraid + proxy logs
+        icon: mdi-account-alert
+        server: tower
+        container: sec-crowdsec
+
+- Reporting:
+    - DefectDojo:
+        href: https://dojo.{{HOMEPAGE_VAR_DOMAIN}}:{{HOMEPAGE_VAR_PORT}}
+        description: Findings, dedupe, scan imports
+        icon: mdi-bug-check
+        server: tower
+        container: sec-dd-uwsgi
+    - PwnDoc:
+        href: https://pwndoc.{{HOMEPAGE_VAR_DOMAIN}}:{{HOMEPAGE_VAR_PORT}}
+        description: Pentest reports (.docx)
+        icon: mdi-file-document-edit
+        server: tower
+        container: sec-pwndoc-frontend
+
+- AI:
+    - Open WebUI:
+        href: https://ai.{{HOMEPAGE_VAR_DOMAIN}}:{{HOMEPAGE_VAR_PORT}}
+        description: Local LLM chat + PwnDoc tools
+        icon: mdi-robot
+        server: tower
+        container: sec-open-webui
+    - Ollama:
+        description: Model server (internal only)
+        icon: mdi-chip
+        server: tower
+        container: sec-ollama
+
+- Platform:
+    - Authentik:
+        href: https://auth.{{HOMEPAGE_VAR_DOMAIN}}:{{HOMEPAGE_VAR_PORT}}/if/admin/
+        description: Single sign-on admin
+        icon: mdi-key-chain
+        server: tower
+        container: sec-authentik-server
+    - Traefik:
+        href: https://traefik.{{HOMEPAGE_VAR_DOMAIN}}:{{HOMEPAGE_VAR_PORT}}
+        description: Reverse proxy dashboard
+        icon: mdi-routes
+        server: tower
+        container: sec-traefik

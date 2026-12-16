@@ -1,0 +1,10 @@
+- Docs:
+    - Wazuh:
+        - href: https://documentation.wazuh.com/4.14/
+          icon: mdi-book-open-variant
+    - DefectDojo:
+        - href: https://docs.defectdojo.com/
+          icon: mdi-book-open-variant
+    - Kasm:
+        - href: https://docs.kasm.com/
+          icon: mdi-book-open-variant

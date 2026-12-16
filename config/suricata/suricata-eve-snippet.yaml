@@ -1,0 +1,42 @@
+%YAML 1.1
+---
+# Reference: the outputs that bootstrap-modules.sh applies to the stock
+# suricata.yaml (via yq). Shown standalone for review or manual editing.
+vars:
+  address-groups:
+    HOME_NET: "[192.168.1.0/24,172.31.0.0/16]"
+    EXTERNAL_NET: "!$HOME_NET"
+
+outputs:
+  # 1) Full EVE stream — flows, DNS, TLS, HTTP, files, stats.
+  #    High volume: kept on the cache pool, rotated + archived to the array.
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: eve.json
+      community-id: true          # correlates with Zeek/Wazuh/other tools
+      types:
+        - alert:
+            tagged-packets: yes
+        - anomaly
+        - http:
+            extended: yes
+        - dns
+        - tls:
+            extended: yes
+        - files
+        - ssh
+        - flow
+        - stats:
+            totals: yes
+
+  # 2) Alert-only EVE — the feed Wazuh tails. Keeps SIEM ingest small.
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: eve-alerts.json
+      community-id: true
+      types:
+        - alert:
+            tagged-packets: yes
+            metadata: yes
