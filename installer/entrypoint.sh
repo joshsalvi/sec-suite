@@ -16,10 +16,23 @@ VERSION="$(cat $SRC/VERSION)"
 
 say() { echo "[sec-suite] $*" | tee -a "$LOG"; }
 
+# The template mounts the chosen pool (e.g. /mnt/cache_primary) at /mnt/cache. Compose runs on the
+# host and needs host paths, so find the mount's host source and make that same path resolve here too.
+pool_src=""
+for me in "$(hostname)" "${CONTAINER_NAME:-sec-suite}"; do
+  pool_src="$(docker inspect "$me" -f '{{range .Mounts}}{{if eq .Destination "/mnt/cache"}}{{.Source}}{{end}}{{end}}' 2>/dev/null)"
+  [[ -n "$pool_src" ]] && break
+done
+if [[ -n "$pool_src" && "$pool_src" != "/mnt/cache" ]]; then
+  mkdir -p "$(dirname "$pool_src")" && ln -sfn /mnt/cache "$pool_src"
+fi
+export SEC_POOL="${SEC_POOL:-${pool_src:-/mnt/cache}}"
+
 preflight() {
   local ok=1
   [[ -S /var/run/docker.sock ]] || { say "ERROR: /var/run/docker.sock not mounted"; ok=0; }
-  [[ -d /mnt/cache ]] || { say "ERROR: /mnt/cache not mounted (needs a cache pool named 'cache')"; ok=0; }
+  [[ -d /mnt/cache ]] || { say "ERROR: no pool mounted at /mnt/cache (set 'Cache pool' to e.g. /mnt/cache_primary)"; ok=0; }
+  say "Pool for databases and indices: ${SEC_POOL}"
   [[ -d /mnt/user ]]  || { say "ERROR: /mnt/user not mounted"; ok=0; }
   [[ -d /boot/config ]] || { say "ERROR: /boot/config not mounted"; ok=0; }
   [[ -d /boot/config/plugins/compose.manager ]] || say "WARN: Compose Manager plugin not installed — install it from Apps for UI control"

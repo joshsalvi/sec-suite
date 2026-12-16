@@ -29,7 +29,7 @@ sec-suite/
 ## 2. Host layout created on Unraid
 
 ```
-/mnt/cache/appdata/sec-suite/            (NVMe, high I/O)
+<pool>/appdata/sec-suite/            (e.g. /mnt/cache or /mnt/cache_primary; NVMe, high I/O)
 ├── kasm/{opt,profiles}                  # DinD storage + persistent session profiles
 ├── suricata/{etc,lib,log}               # config, rules, live eve.json
 ├── wazuh/

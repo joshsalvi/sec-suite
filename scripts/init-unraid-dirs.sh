@@ -22,7 +22,15 @@ green() { printf '\e[32m%s\e[0m\n' "$*"; }
 yellow(){ printf '\e[33m%s\e[0m\n' "$*"; }
 
 [[ $EUID -eq 0 ]] || { red "Run as root."; exit 1; }
-[[ -d /mnt/cache ]] || { red "/mnt/cache not found — a cache pool named 'cache' is required."; exit 1; }
+# Pool for fast data (DBs, indices, models): SEC_POOL, else /mnt/cache, else the pool appdata lives on.
+if [[ -z "${SEC_POOL:-}" ]]; then
+  if [[ -d /mnt/cache ]]; then SEC_POOL=/mnt/cache
+  else
+    p="$(grep -oP '^shareCachePool="\K[^"]+' /boot/config/shares/appdata.cfg 2>/dev/null || true)"
+    SEC_POOL="/mnt/${p:-cache}"
+  fi
+fi
+[[ -d "$SEC_POOL" ]] || { red "Pool ${SEC_POOL} not found. Set SEC_POOL (or the template's Cache pool) to an existing pool, e.g. /mnt/cache_primary."; exit 1; }
 
 # ---- 1. .env (generate once) ------------------------------------------------
 BULK_DEFAULT="${SEC_BULK:-/mnt/user/appdata/sec-suite}"
@@ -38,6 +46,7 @@ setkv() {  # setkv KEY VALUE — literal replace of KEY= line
 
 if [[ ! -f "$ENV_FILE" ]]; then
   cp "${SRC_DIR}/.env.example" "$ENV_FILE"
+  [[ "$SEC_POOL" == "/mnt/cache" ]] || sed -i "s#=/mnt/cache/#=${SEC_POOL}/#" "$ENV_FILE"
 
   # Auto-detect host IP (installer runs with host networking)
   detected_ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}' || true)"

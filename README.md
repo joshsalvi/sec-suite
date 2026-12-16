@@ -24,7 +24,7 @@ A modular security lab and reporting stack for Unraid, run through the Docker Co
 
 - Only Kasm runs privileged (Docker-in-Docker). Suricata gets `NET_ADMIN`/`NET_RAW`/`SYS_NICE`.
 - Databases, the Wazuh indexer, the Ollama API and lab targets sit on `internal: true` networks with no internet egress.
-- High-I/O data goes on `/mnt/cache`, bulk data (reports, archives, wordlists) on `/mnt/user`.
+- High-I/O data goes on a pool (`/mnt/cache`, or whatever your pool is called, set as *Cache pool*), bulk data (reports, archives, wordlists) on `/mnt/user`.
 - The portal uses a local CA and a wildcard certificate. `sslip.io` hostnames mean no local DNS is needed.
 
 ## Images
