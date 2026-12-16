@@ -137,7 +137,7 @@ The portal goes out through a Cloudflare Tunnel (outbound only, no router ports)
 ### Portal (do this first)
 - **Hostnames:** with the default `PORTAL_DOMAIN=sec.<ip-dashes>.sslip.io`, every name resolves to Tower through public DNS. No local DNS is needed. If your router blocks private-IP answers (DNS rebinding protection), allow `sslip.io`, or use your own wildcard (`*.sec.lan` → Tower) and set `PORTAL_DOMAIN=sec.lan`.
 - **Trust the local CA:** install `/mnt/cache/appdata/sec-suite/portal/certs/ca.crt`, also downloadable from the installer page, on each device you use.
-- **Sign in:** `https://home.<PORTAL_DOMAIN>:4443` as `akadmin` / `AUTHENTIK_ADMIN_PASSWORD`. That one login covers every app below.
+- **Sign in:** `https://home.<PORTAL_DOMAIN>:4443` as `akadmin` with the *Portal admin password* you set in the template (or, if you left it blank, `AUTHENTIK_ADMIN_PASSWORD` in `stack/.env`). That one login covers every app below.
 
 | App | Portal URL | App login after SSO |
 |---|---|---|

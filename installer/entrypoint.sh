@@ -90,7 +90,7 @@ case "$ACTION" in
       else
         bash "$SRC/scripts/bootstrap-modules.sh" all 2>&1 | tee -a "$LOG"
       fi
-      if [[ "${AUTO_START:-false}" == "true" || "$ACTION" == update ]]; then stack_up; fi
+      if [[ "${AUTO_START:-true}" == "true" || "$ACTION" == update ]]; then stack_up; fi
       say "Done."
     else
       say "Preflight failed — fix the mounts in the container template and restart."
