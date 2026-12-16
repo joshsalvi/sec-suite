@@ -384,7 +384,7 @@ services:
 
   dd-valkey:
     <<: *common
-    image: valkey/valkey:9.1.2-alpine
+    image: valkey/valkey:9.1.5-alpine
     container_name: sec-dd-valkey
     profiles: ["reporting"]
     volumes:
