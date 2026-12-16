@@ -144,7 +144,7 @@ The portal goes out through a Cloudflare Tunnel (outbound only, no router ports)
 | Homepage | `home.` | none |
 | Kasm | `kasm.` | Kasm account (forward auth only) |
 | Wazuh | `wazuh.` | `admin` (forward auth only) |
-| DefectDojo | `dojo.` | **Login with OIDC** button; the user is created on first use |
+| DefectDojo | `dojo.` | Its own login (`DD_ADMIN_USER` / `DD_ADMIN_PASSWORD` in `.env`). Open-source DefectDojo 3.x has no SSO, so the portal sign-in protects the page and DefectDojo asks again |
 | PwnDoc | `pwndoc.` | PwnDoc account (forward auth only) |
 | Open WebUI | `ai.` | **Continue with Authentik**; new users start as *pending* |
 | Traefik | `traefik.` | none |
