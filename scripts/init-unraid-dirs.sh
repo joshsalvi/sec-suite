@@ -161,7 +161,11 @@ for v in KASM_SETUP_PORT KASM_PORT WAZUH_DASHBOARD_PORT DD_HTTP_PORT PWNDOC_PORT
   if [[ "$owner" == sec-* ]]; then
     green "  ${v}=${p}  used by ${owner} (this stack)"
   elif ss -Hltn "sport = :${p}" 2>/dev/null | grep -q .; then
-    red "  ${v}=${p}  IN USE ${owner:+(container: ${owner})}"
+    # taken by something else: move to the next free port so the stack can start
+    np=$((p + 1))
+    while ss -Hltn "sport = :${np}" 2>/dev/null | grep -q . || grep -qE "^[A-Z_]+_PORT=${np}$" "$ENV_FILE"; do np=$((np + 1)); done
+    setkv "$v" "$np"
+    yellow "  ${v}=${p} in use ${owner:+by ${owner} }→ moved to ${np}"
   else
     green "  ${v}=${p}  free"
   fi
