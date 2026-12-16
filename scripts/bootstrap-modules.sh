@@ -108,7 +108,8 @@ bootstrap_suricata() {
   fi
   [[ -f "${etc}/suricata.yaml" ]] || { red "  suricata.yaml missing after seeding"; exit 1; }
 
-  if [[ -f "${etc}/.sec-suite-patched" ]]; then yellow "  already patched"; return; fi
+  if [[ -f "${etc}/.sec-suite-patched" ]]; then yellow "  config already patched"
+  else
   cp "${etc}/suricata.yaml" "${etc}/suricata.yaml.orig"
 
   # yq cannot parse the %YAML 1.1 directive: strip, edit, restore
@@ -131,9 +132,22 @@ bootstrap_suricata() {
   chown "${PUID}:${PGID}" "${etc}/suricata.yaml"
   touch "${etc}/.sec-suite-patched"
   green "  eve.json (full) + eve-alerts.json (Wazuh feed) configured; HOME_NET set"
+  fi
+
+  # Rules: fetch ET Open now so the sensor starts with rules (weekly updates come from the user script)
+  local lib="${SEC_CACHE}/suricata/lib"; mkdir -p "$lib"
+  if [[ ! -s "${lib}/rules/suricata.rules" ]]; then
+    if docker run --rm -v "${etc}:/etc/suricata" -v "${lib}:/var/lib/suricata" --entrypoint suricata-update \
+         "jasonish/suricata:${SURICATA_TAG}" -f --no-test >/tmp/suricata-update.log 2>&1; then
+      green "  ET Open rules downloaded ($(grep -c '^alert' "${lib}/rules/suricata.rules" 2>/dev/null || echo ?) rules)"
+    else
+      yellow "  rule download failed (see /tmp/suricata-update.log); the sensor starts without rules until the weekly update"
+    fi
+    chown -R "${PUID}:${PGID}" "$lib"
+  fi
 
   # Validate config with the same image
-  if docker run --rm -v "${etc}:/etc/suricata" --entrypoint suricata \
+  if docker run --rm -v "${etc}:/etc/suricata" -v "${lib}:/var/lib/suricata" --entrypoint suricata \
        "jasonish/suricata:${SURICATA_TAG}" -T -c /etc/suricata/suricata.yaml -i lo >/tmp/suricata-test.log 2>&1; then
     green "  suricata -T passed"
   else
