@@ -15,7 +15,7 @@ A modular security lab and reporting stack for Unraid, run through the Docker Co
 
 ## Install
 
-**Unraid Community Applications:** install *Docker Compose Manager*, then search Apps for **sec-suite** and install it. The installer sets everything up and registers a `sec-suite` stack in Compose Manager. Its WebUI (port 8099) has the links and the CA certificate.
+**Unraid Community Applications:** install *Docker Compose Manager*, then search Apps for **sec-suite** and install it. The installer sets everything up and registers a `sec-suite` stack in Compose Manager. Its WebUI (port 8471) has the links and the CA certificate.
 
 **Manually:** see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 

@@ -11,7 +11,7 @@
   <Overview>Installer for sec-suite, a modular security lab and reporting stack for Unraid. Behind one SSO portal (Traefik + Authentik + Homepage) it runs: Kasm Workspaces (Kali/Parrot in the browser), Suricata IDS feeding a Wazuh SIEM, CrowdSec, DefectDojo and PwnDoc for findings and reports, Ollama + Open WebUI for local AI, and an isolated vulnerable-target lab. The installer creates folders, secrets and certificates, configures Wazuh and Suricata, and registers a "sec-suite" stack in the Compose Manager plugin, where you start, stop and pick modules. It then serves a status page with app links and the local CA certificate. Requires the Compose Manager plugin and a cache pool named "cache". Full stack needs about 16 GB RAM.</Overview>
   <Description>Install Compose Manager first. Leave Host IP and Portal domain blank to auto-detect (apps appear at https://home.sec.&lt;your-ip-with-dashes&gt;.sslip.io:4443). Set Auto start to true to start the stack right away, or start it later from Docker → Compose → sec-suite. This container mounts the Docker socket and /boot/config to create the stack. Settings are written to /mnt/user/appdata/sec-suite/stack/.env on the first run only; edit that file afterwards and run with Action=update.</Description>
   <Category>Security: Tools: Network:Management</Category>
-  <WebUI>http://[IP]:8099/</WebUI>
+  <WebUI>http://[IP]:8471/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/joshsalvi/unraid-templates/main/templates/sec-suite.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/joshsalvi/sec-suite/main/unraid/icon.png</Icon>
   <ExtraParams/>
@@ -28,7 +28,7 @@
   <Config Name="Cache pool" Target="/mnt/cache" Default="/mnt/cache" Mode="rw,slave" Description="Must be mounted at the same path: DBs, indices, models, Kasm /opt." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/cache</Config>
   <Config Name="User shares" Target="/mnt/user" Default="/mnt/user" Mode="rw,slave" Description="Must be mounted at the same path: stack files, reports, archives." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user</Config>
   <Config Name="Unraid config" Target="/boot/config" Default="/boot/config" Mode="rw" Description="Compose Manager stack folder and the go file (vm.max_map_count)." Type="Path" Display="advanced" Required="true" Mask="false">/boot/config</Config>
-  <Config Name="Status page port" Target="STATUS_PORT" Default="8099" Mode="" Description="Host network: the page listens on this port directly." Type="Variable" Display="advanced" Required="true" Mask="false">8099</Config>
+  <Config Name="Status page port" Target="STATUS_PORT" Default="8471" Mode="" Description="Host network: the page listens on this port directly." Type="Variable" Display="advanced" Required="true" Mask="false">8471</Config>
   <Config Name="PUID" Target="PUID" Default="99" Mode="" Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Mode="" Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
 </Container>

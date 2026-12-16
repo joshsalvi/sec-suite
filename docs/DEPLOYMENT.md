@@ -62,7 +62,7 @@ sec-suite/
 ### Option A — Community Applications (recommended)
 1. **Apps → install "Docker Compose Manager"**. For GPU, also install **Nvidia-Driver**.
 2. **Apps → search "sec-suite" → Install.** Leave Host IP and Portal domain blank so they're auto-detected. Pick modules. Set *Auto start* to `true` if you want everything to come up straight away.
-3. Open the container's **WebUI** (port 8099). Follow the two steps there: install the CA certificate, then sign in to the portal.
+3. Open the container's **WebUI** (port 8471). Follow the two steps there: install the CA certificate, then sign in to the portal.
 4. After that, use **Docker → Compose → sec-suite** to start, stop or update the stack. To change settings, edit `/mnt/user/appdata/sec-suite/stack/.env` and restart the installer with `ACTION=update`.
 
 ### Option B — scripts
@@ -86,7 +86,7 @@ sec-suite/
 | Service | Host port | Container | Networks | Access |
 |---|---|---|---|---|
 | **Portal (Traefik)** | 4443 / 4080 | same | frontend, internal | `https://home.<PORTAL_DOMAIN>:4443` |
-| Installer status page | 8099 | host | host | `http://TOWER:8099` |
+| Installer status page | 8471 | host | host | `http://TOWER:8471` |
 | Kasm setup wizard | 3000 | 3000 | frontend, lab | `https://TOWER:3000` (first run only) |
 | Kasm Workspaces | 8444 | 8444 | frontend, lab | `https://TOWER:8444` |
 | PwnDoc | 8443 | 8443 | frontend, internal | `https://TOWER:8443` |

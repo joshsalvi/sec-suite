@@ -11,7 +11,7 @@ export SEC_BULK="${SEC_BULK:-/mnt/user/appdata/sec-suite}"
 LOG_DIR="${SEC_BULK}/stack/logs"; mkdir -p "$LOG_DIR"
 LOG="${LOG_DIR}/installer-$(date +%Y%m%d-%H%M%S).log"
 ACTION="${ACTION:-install}"
-STATUS_PORT="${STATUS_PORT:-8099}"
+STATUS_PORT="${STATUS_PORT:-8471}"
 VERSION="$(cat $SRC/VERSION)"
 
 say() { echo "[sec-suite] $*" | tee -a "$LOG"; }
@@ -78,7 +78,7 @@ case "$ACTION" in
         bash "$SRC/scripts/bootstrap-modules.sh" all 2>&1 | tee -a "$LOG"
       fi
       if [[ "${AUTO_START:-false}" == "true" || "$ACTION" == update ]]; then stack_up; fi
-      say "Done. Status page: http://<tower-ip>:${STATUS_PORT}"
+      say "Done."
     else
       say "Preflight failed — fix the mounts in the container template and restart."
     fi ;;
@@ -86,7 +86,13 @@ case "$ACTION" in
   *) say "Unknown ACTION=${ACTION}" ;;
 esac
 
-# Serve the status page; refresh container list every 60 s
+# Serve the status page; if the port is taken (e.g. by another app on the
+# host network), use the next free one and say so in the log.
+while ss -Hltn "sport = :${STATUS_PORT}" 2>/dev/null | grep -q .; do
+  say "Port ${STATUS_PORT} in use — trying $((STATUS_PORT+1))"
+  STATUS_PORT=$((STATUS_PORT+1))
+done
+say "Status page: http://<tower-ip>:${STATUS_PORT}"
 status_page
 ( while sleep 60; do status_page; done ) &
 exec busybox-extras httpd -f -p "${STATUS_PORT}" -h /srv/www

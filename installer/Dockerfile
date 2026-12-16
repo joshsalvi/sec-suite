@@ -19,5 +19,5 @@ LABEL org.opencontainers.image.title="sec-suite installer" \
       org.opencontainers.image.source="https://github.com/joshsalvi/sec-suite" \
       org.opencontainers.image.licenses="MIT"
 
-EXPOSE 8099
+EXPOSE 8471
 ENTRYPOINT ["/entrypoint.sh"]

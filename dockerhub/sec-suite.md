@@ -12,7 +12,7 @@ One-click setup for **sec-suite** on Unraid: a modular security lab and reportin
 | ai | Ollama + Open WebUI (optional PwnDoc tool bridge) |
 | lab | OWASP Juice Shop, WebGoat on an isolated network |
 
-The installer creates the folders, generates secrets and TLS certificates, configures Wazuh and Suricata, and registers the `sec-suite` stack in Compose Manager. It then serves a status page on port 8099 with app links and the local CA certificate.
+The installer creates the folders, generates secrets and TLS certificates, configures Wazuh and Suricata, and registers the `sec-suite` stack in Compose Manager. It then serves a status page on port 8471 with app links and the local CA certificate.
 
 **It mounts the Docker socket and `/boot/config`.** It needs them to create the stack and to set `vm.max_map_count`. Only install it if you're comfortable with that.
 
